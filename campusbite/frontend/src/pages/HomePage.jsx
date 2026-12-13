@@ -1,4 +1,14 @@
 import { Link } from "react-router-dom";
+import masalaDosaImg from "../assets/masala-dosa.jpg";
+import vegHakkaNoodlesImg from "../assets/veg-hakka-noodles.jpg";
+
+const FOOD_IMAGE_FALLBACK =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 220'%3E%3Crect width='400' height='220' fill='%23FFF2E3'/%3E%3Ccircle cx='200' cy='110' r='54' fill='%23FFFFFF' stroke='%230B2545' stroke-width='4'/%3E%3Ccircle cx='200' cy='110' r='36' fill='%23F28C28' opacity='0.9'/%3E%3C/svg%3E";
+
+function handleFoodImageError(event) {
+  event.currentTarget.onerror = null;
+  event.currentTarget.src = FOOD_IMAGE_FALLBACK;
+}
 
 const FEATURES = [
   {
@@ -141,7 +151,7 @@ export default function HomePage() {
               <div className="cb-showcase-header">
                 <div>
                   <div className="cb-showcase-title">Campus Meal Explorer</div>
-                  <div className="cb-showcase-sub">Illustration preview · Budget ₹150 &amp; 40-min break</div>
+                  <div className="cb-showcase-sub">Sample preview · Budget ₹150 &amp; 40-min break</div>
                 </div>
                 <span className="cb-badge-success">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -155,13 +165,13 @@ export default function HomePage() {
                 <article className="cb-mini-food-card">
                   <div className="cb-mini-food-art warm">
                     <span className="cb-price-pill">₹110</span>
-                    <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-                      <circle cx="40" cy="44" r="28" fill="#FFFFFF" stroke="#0B2545" strokeWidth="2.5" />
-                      <circle cx="40" cy="44" r="21" fill="#FDE6C4" />
-                      <path d="M22 44c6-12 30-12 36 0-6 9-30 9-36 0Z" fill="#F28C28" />
-                      <circle cx="33" cy="36" r="4" fill="#16A34A" />
-                      <circle cx="47" cy="37" r="3.5" fill="#DC2626" />
-                    </svg>
+                    <img
+                      className="cb-mini-food-img"
+                      src={masalaDosaImg}
+                      alt="Crispy Masala Dosa served with coconut chutney, tomato chutney, and sambar"
+                      loading="eager"
+                      onError={handleFoodImageError}
+                    />
                   </div>
                   <div className="cb-mini-food-body">
                     <h4>Masala Dosa &amp; Chutney</h4>
@@ -172,12 +182,13 @@ export default function HomePage() {
                 <article className="cb-mini-food-card">
                   <div className="cb-mini-food-art navy">
                     <span className="cb-price-pill">₹145</span>
-                    <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-                      <path d="M16 42h48c-2 15-12 24-24 24S18 57 16 42Z" fill="#0B2545" />
-                      <path d="M20 42c4-10 36-10 40 0" fill="#F28C28" />
-                      <path d="M26 36c4-6 24-6 28 0" stroke="#FFFDF8" strokeWidth="2.5" strokeLinecap="round" />
-                      <path d="M52 22 40 38M60 25 45 39" stroke="#F28C28" strokeWidth="2.8" strokeLinecap="round" />
-                    </svg>
+                    <img
+                      className="cb-mini-food-img"
+                      src={vegHakkaNoodlesImg}
+                      alt="Steaming Wok Veg Hakka noodle bowl with fresh stir-fried vegetables"
+                      loading="eager"
+                      onError={handleFoodImageError}
+                    />
                   </div>
                   <div className="cb-mini-food-body">
                     <h4>Wok Veg Hakka Bowl</h4>

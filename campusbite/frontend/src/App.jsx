@@ -4,7 +4,9 @@ import Navbar from "./components/Navbar.jsx";
 import HomePage from "./pages/HomePage.jsx";
 import Login from "./pages/Login.jsx";
 import ModulePlaceholder from "./pages/ModulePlaceholder.jsx";
+import Profile from "./pages/Profile.jsx";
 import Signup from "./pages/Signup.jsx";
+import StudentDashboard from "./pages/StudentDashboard.jsx";
 
 export default function App() {
   return (
@@ -17,30 +19,8 @@ export default function App() {
           <Route path="/signup" element={<Signup />} />
 
           {/* Phase 2 Student Frontend Modules */}
-          <Route
-            path="/dashboard"
-            element={
-              <ModulePlaceholder
-                badge="Phase 2 · Student Module"
-                title="Student Dashboard"
-                description="Your personalized campus meal feed, timetable-based break suggestions, and budget picks will be built here in Phase 2."
-                primaryAction={{ label: "Back to Home", to: "/" }}
-                secondaryAction={{ label: "Log in", to: "/login" }}
-              />
-            }
-          />
-          <Route
-            path="/profile"
-            element={
-              <ModulePlaceholder
-                badge="Phase 2 · Student Module"
-                title="Student Profile & Preferences"
-                description="Manage your preferred cuisines, dietary preferences, and usual meal budget here in Phase 2."
-                primaryAction={{ label: "Back to Home", to: "/" }}
-                secondaryAction={{ label: "Log in", to: "/login" }}
-              />
-            }
-          />
+          <Route path="/dashboard" element={<StudentDashboard />} />
+          <Route path="/profile" element={<Profile />} />
 
           {/* Phase 3 Student Frontend Modules */}
           <Route

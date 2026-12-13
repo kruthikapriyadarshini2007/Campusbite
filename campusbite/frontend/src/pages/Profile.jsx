@@ -1,0 +1,302 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  BUDGET_OPTIONS,
+  CUISINE_OPTIONS,
+  DIETARY_OPTIONS,
+  getStudentProfile,
+  updateStudentProfile
+} from "../services/profileService.js";
+
+function getBudgetOptionLabel(budgetAmount) {
+  const num = Number(budgetAmount);
+  if (num <= 100) return "Under ₹100";
+  if (num <= 150) return "₹100–₹150";
+  if (num <= 200) return "₹150–₹200";
+  return "Above ₹200";
+}
+
+export default function Profile() {
+  const [profile, setProfile] = useState(null);
+  const [preferredCuisines, setPreferredCuisines] = useState([]);
+  const [dietaryPreference, setDietaryPreference] = useState("vegetarian");
+  const [usualBudget, setUsualBudget] = useState(150);
+  const [dataSource, setDataSource] = useState("loading");
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState(null);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    async function loadProfile() {
+      setIsLoading(true);
+      setLoadError("");
+      try {
+        const result = await getStudentProfile();
+        if (!active) return;
+        setProfile(result.profile);
+        setPreferredCuisines(result.profile.preferredCuisines || []);
+        setDietaryPreference(result.profile.dietaryPreference || "no-preference");
+        setUsualBudget(result.profile.usualBudget ?? 150);
+        setDataSource(result.source);
+      } catch (error) {
+        if (!active) return;
+        setLoadError(error.message || "Unable to load student profile.");
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }
+    loadProfile();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function toggleCuisine(cuisine) {
+    setSaveFeedback(null);
+    setPreferredCuisines((prev) =>
+      prev.includes(cuisine)
+        ? prev.filter((item) => item !== cuisine)
+        : [...prev, cuisine]
+    );
+  }
+
+  async function handleSave(event) {
+    event.preventDefault();
+    setIsSaving(true);
+    setSaveFeedback(null);
+
+    try {
+      const result = await updateStudentProfile({
+        preferredCuisines,
+        dietaryPreference,
+        usualBudget
+      });
+      setProfile(result.profile);
+      setDataSource(result.source === "api" ? "api" : "demo");
+      setSaveFeedback({
+        type: "success",
+        text: result.message
+      });
+    } catch (error) {
+      setSaveFeedback({
+        type: "error",
+        text: error.message || "Could not save profile preferences. Please try again."
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <section className="cb-page-section">
+        <div className="cb-container">
+          <div className="cb-loading-card">Loading student profile...</div>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="cb-page-section">
+      <div className="cb-container">
+        <div className="cb-page-header">
+          <div>
+            <span className="cb-section-label">Student Profile &amp; Food Preferences</span>
+            <h1>Manage your campus dining preferences</h1>
+            <p>
+              Keep your cuisines, dietary preference, and usual meal budget updated so
+              your dashboard matches meals you actually want to eat.
+            </p>
+          </div>
+          <Link to="/dashboard" className="cb-btn cb-btn-secondary cb-btn-sm">
+            ← Back to Dashboard
+          </Link>
+        </div>
+
+        {dataSource === "demo" && (
+          <div className="cb-demo-banner" role="status">
+            <strong>Preview Mode:</strong>{" "}
+            {profile?.isAuthenticated
+              ? "Student profile endpoints (/api/students/me) are pending backend integration. Changes are saved locally for dashboard personalization."
+              : "Showing demonstration student details. Log in once backend auth is live, or test saving preferences below in preview mode."}
+          </div>
+        )}
+
+        {loadError && (
+          <div className="cb-alert cb-alert-error" role="alert">
+            {loadError}
+          </div>
+        )}
+
+        <div className="cb-profile-layout">
+          <aside className="cb-profile-identity-card">
+            <div className="cb-profile-avatar-lg" aria-hidden="true">
+              {(profile?.name || "S").charAt(0).toUpperCase()}
+            </div>
+            <h2>{profile?.name}</h2>
+            <p className="cb-profile-email">{profile?.email}</p>
+
+            <dl className="cb-profile-details-list">
+              <div>
+                <dt>College / University</dt>
+                <dd>{profile?.college}</dd>
+              </div>
+              <div>
+                <dt>Campus Location</dt>
+                <dd>{profile?.campus}</dd>
+              </div>
+              <div>
+                <dt>Selected Dietary Mode</dt>
+                <dd style={{ textTransform: "capitalize" }}>{dietaryPreference.replace("-", " ")}</dd>
+              </div>
+              <div>
+                <dt>Selected Budget Tier</dt>
+                <dd>{getBudgetOptionLabel(usualBudget)}</dd>
+              </div>
+            </dl>
+
+            <div className="cb-selected-summary">
+              <span className="cb-summary-title">
+                Selected Cuisines ({preferredCuisines.length})
+              </span>
+              {preferredCuisines.length > 0 ? (
+                <div className="cb-summary-chips">
+                  {preferredCuisines.map((cuisine) => (
+                    <span key={cuisine} className="cb-summary-chip">
+                      {cuisine}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="cb-field-hint" style={{ margin: 0 }}>
+                  No cuisines selected yet — pick one or more on the right.
+                </p>
+              )}
+            </div>
+          </aside>
+
+          <form className="cb-profile-form-card" onSubmit={handleSave}>
+            {saveFeedback && (
+              <div
+                className={`cb-alert ${
+                  saveFeedback.type === "error" ? "cb-alert-error" : "cb-alert-success"
+                }`}
+                role="status"
+              >
+                {saveFeedback.text}{" "}
+                {saveFeedback.type === "success" && (
+                  <Link to="/dashboard" style={{ textDecoration: "underline", fontWeight: 800 }}>
+                    View updated Dashboard →
+                  </Link>
+                )}
+              </div>
+            )}
+
+            <div className="cb-pref-block">
+              <div className="cb-pref-head">
+                <h3>1. Preferred Cuisines</h3>
+                <span>Select all cuisines you enjoy around campus ({preferredCuisines.length} selected)</span>
+              </div>
+              <div className="cb-choice-grid">
+                {CUISINE_OPTIONS.map((cuisine) => {
+                  const isSelected = preferredCuisines.includes(cuisine);
+                  return (
+                    <button
+                      key={cuisine}
+                      type="button"
+                      className={`cb-choice-pill${isSelected ? " selected" : ""}`}
+                      onClick={() => toggleCuisine(cuisine)}
+                      aria-pressed={isSelected}
+                    >
+                      <span className="cb-choice-check" aria-hidden="true">
+                        {isSelected ? "✓" : "+"}
+                      </span>
+                      {cuisine}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="cb-pref-block">
+              <div className="cb-pref-head">
+                <h3>2. Dietary &amp; Veg / Non-Veg Preference</h3>
+                <span>Filter meals to match your dietary requirements</span>
+              </div>
+              <div className="cb-diet-grid">
+                {DIETARY_OPTIONS.map((option) => {
+                  const isSelected = dietaryPreference === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`cb-option-card${isSelected ? " selected" : ""}`}
+                      onClick={() => {
+                        setDietaryPreference(option.value);
+                        setSaveFeedback(null);
+                      }}
+                      aria-pressed={isSelected}
+                    >
+                      <strong>{option.label}</strong>
+                      <span>{isSelected ? "Selected" : "Tap to select"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="cb-pref-block">
+              <div className="cb-pref-head">
+                <h3>3. Usual Meal Budget</h3>
+                <span>Choose your typical per-meal spending range</span>
+              </div>
+              <div className="cb-budget-grid">
+                {BUDGET_OPTIONS.map((option) => {
+                  const isSelected = Number(usualBudget) === option.maxBudget;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={`cb-option-card${isSelected ? " selected" : ""}`}
+                      onClick={() => {
+                        setUsualBudget(option.maxBudget);
+                        setSaveFeedback(null);
+                      }}
+                      aria-pressed={isSelected}
+                    >
+                      <strong>{option.label}</strong>
+                      <span>{option.description}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="cb-profile-save-bar">
+              <button
+                type="submit"
+                className="cb-btn cb-btn-primary"
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <>
+                    <span className="cb-spinner" aria-hidden="true" />
+                    Saving Profile...
+                  </>
+                ) : (
+                  "Save Profile"
+                )}
+              </button>
+              <Link to="/budget-finder" className="cb-btn cb-btn-secondary">
+                Open Budget Finder
+              </Link>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+  );
+}
