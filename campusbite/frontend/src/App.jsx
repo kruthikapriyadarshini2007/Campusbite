@@ -1,70 +1,126 @@
-import { useState } from "react";
-import { getHealth } from "./services/api.js";
-
-const features = [
-  ["Discover Food", "Browse campus food options and filter by cuisine or price."],
-  ["Timetable Bites", "Get meal ideas that fit your free periods and break times."],
-  ["CampusCravings", "Request missing cuisines and vote for what your campus wants."],
-  ["GroupBite", "Coordinate group meals around everyone's preferences and budget."],
-  ["Demand Insights", "Turn student requests into campus-level demand signals."]
-];
+import { Route, Routes } from "react-router-dom";
+import Footer from "./components/Footer.jsx";
+import Navbar from "./components/Navbar.jsx";
+import HomePage from "./pages/HomePage.jsx";
+import Login from "./pages/Login.jsx";
+import ModulePlaceholder from "./pages/ModulePlaceholder.jsx";
+import Signup from "./pages/Signup.jsx";
 
 export default function App() {
-  const [apiStatus, setApiStatus] = useState("Not checked");
-
-  async function checkApi() {
-    try {
-      const data = await getHealth();
-      setApiStatus(data.status === "ok" ? "Connected" : "Unexpected response");
-    } catch {
-      setApiStatus("Not connected — start the backend");
-    }
-  }
-
   return (
-    <main className="page-shell">
-      <nav className="navbar">
-        <a className="brand" href="/">Campus<span>Bite</span></a>
-        <div className="nav-links">
-          <a href="#features">Features</a>
-          <a href="#about">About</a>
-        </div>
-      </nav>
+    <div className="cb-app-shell">
+      <Navbar />
+      <main className="cb-main">
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
 
-      <section className="hero">
-        <p className="eyebrow">FOOD THAT FITS CAMPUS LIFE</p>
-        <h1>Discover what your campus <span>wants to eat.</span></h1>
-        <p className="hero-copy">
-          Find food that fits your budget and schedule, request the cuisines
-          you are missing, and plan meals with friends.
-        </p>
-        <div className="hero-actions">
-          <a className="button primary" href="#features">Explore features</a>
-          <button className="button secondary" onClick={checkApi}>Check API connection</button>
-        </div>
-        <p className="status" role="status">Backend status: {apiStatus}</p>
-      </section>
+          {/* Phase 2 Student Frontend Modules */}
+          <Route
+            path="/dashboard"
+            element={
+              <ModulePlaceholder
+                badge="Phase 2 · Student Module"
+                title="Student Dashboard"
+                description="Your personalized campus meal feed, timetable-based break suggestions, and budget picks will be built here in Phase 2."
+                primaryAction={{ label: "Back to Home", to: "/" }}
+                secondaryAction={{ label: "Log in", to: "/login" }}
+              />
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ModulePlaceholder
+                badge="Phase 2 · Student Module"
+                title="Student Profile & Preferences"
+                description="Manage your preferred cuisines, dietary preferences, and usual meal budget here in Phase 2."
+                primaryAction={{ label: "Back to Home", to: "/" }}
+                secondaryAction={{ label: "Log in", to: "/login" }}
+              />
+            }
+          />
 
-      <section id="features" className="section">
-        <p className="eyebrow">THE CAMPUSBITE EXPERIENCE</p>
-        <h2>One campus. Better food choices.</h2>
-        <div className="feature-grid">
-          {features.map(([title, description], index) => (
-            <article className="feature-card" key={title}>
-              <span className="feature-number">0{index + 1}</span>
-              <h3>{title}</h3>
-              <p>{description}</p>
-              <span className="coming-soon">Starter UI · Feature in development</span>
-            </article>
-          ))}
-        </div>
-      </section>
+          {/* Phase 3 Student Frontend Modules */}
+          <Route
+            path="/discover"
+            element={
+              <ModulePlaceholder
+                badge="Phase 3 · Student Module"
+                title="Food Discovery"
+                description="Search dishes and restaurants around campus with cuisine, dietary, and price filters in Phase 3."
+                primaryAction={{ label: "Back to Home", to: "/" }}
+                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
+              />
+            }
+          />
+          <Route
+            path="/budget-finder"
+            element={
+              <ModulePlaceholder
+                badge="Phase 3 · Student Module"
+                title="Budget Finder"
+                description="Find good food strictly within your budget cap and compare meal options side by side in Phase 3."
+                primaryAction={{ label: "Back to Home", to: "/" }}
+                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
+              />
+            }
+          />
 
-      <section id="about" className="footer-note">
-        <h2>Built around real student needs.</h2>
-        <p>Starting with campus research at SR University.</p>
-      </section>
-      <footer>CampusBite · Student food discovery and demand intelligence</footer>
-    </main>
+          {/* Teammate-Owned Modules (Placeholder routes until integrated) */}
+          <Route
+            path="/campus-cravings"
+            element={
+              <ModulePlaceholder
+                badge="Team Module Placeholder"
+                title="CampusCravings"
+                description="Submit missing cuisine requests and upvote what your campus wants to eat. This module is coordinated with the CampusCravings backend/UI owner."
+                primaryAction={{ label: "Back to Home", to: "/" }}
+                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
+              />
+            }
+          />
+          <Route
+            path="/group-bite"
+            element={
+              <ModulePlaceholder
+                badge="Team Module Placeholder"
+                title="GroupBite"
+                description="Coordinate group meals with friends based on shared budgets and lecture breaks. This module is owned by Developer 3."
+                primaryAction={{ label: "Back to Home", to: "/" }}
+                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
+              />
+            }
+          />
+          <Route
+            path="/demand-insights"
+            element={
+              <ModulePlaceholder
+                badge="Team Module Placeholder"
+                title="Campus Food Demand Insights"
+                description="Aggregated campus craving analytics and restaurant opportunity signals. This module is coordinated with Developers 3 and 4."
+                primaryAction={{ label: "Back to Home", to: "/" }}
+                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
+              />
+            }
+          />
+
+          <Route
+            path="*"
+            element={
+              <ModulePlaceholder
+                badge="404 · Not Found"
+                title="We couldn't find that page"
+                description="The page you requested does not exist on CampusBite. Head back to the landing page to continue exploring."
+                primaryAction={{ label: "Go to Home", to: "/" }}
+                secondaryAction={{ label: "Student Login", to: "/login" }}
+              />
+            }
+          />
+        </Routes>
+      </main>
+      <Footer />
+    </div>
   );
 }
