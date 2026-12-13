@@ -135,7 +135,7 @@ Response (`200 OK`):
 Response (`200 OK`): `{ "success": true, "restaurant": { ... }, "menuItems": [ ... ] }`
 
 ### Create restaurant
-`POST /restaurants` — **Auth Required**
+`POST /restaurants` — **Restaurant Owner or Admin Required**
 
 Request:
 ```json
@@ -204,7 +204,9 @@ Response (`200 OK`):
 `GET /food/:id`
 
 ### Create food item
-`POST /food` — **Auth Required**
+`POST /food` — **Restaurant Owner or Admin Required**
+
+Restaurant owners can add food items only to restaurants they own. Admins can add food items to any restaurant. A restaurant ID is required for restaurant owners.
 
 ---
 

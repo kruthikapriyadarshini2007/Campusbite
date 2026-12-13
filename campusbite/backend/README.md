@@ -63,11 +63,11 @@ See [`docs/API_CONTRACT.md`](../docs/API_CONTRACT.md) for complete request/respo
 - **Restaurants:**
   - `GET /api/restaurants` (filters: `campus`, `cuisine`, `isAvailable`, `minRating`, `search`, `page`, `limit`)
   - `GET /api/restaurants/:id`
-  - `POST /api/restaurants` (Bearer token)
+  - `POST /api/restaurants` (Bearer token; `restaurant_owner` or `admin` role)
 - **Food & Budget Discovery:**
   - `GET /api/food` (filters: `cuisine`, `dietaryType`, `veg`, `minPrice`, `maxPrice`, `restaurant`, `campus`, `isAvailable`, `search`, `sort`, `page`, `limit`)
   - `GET /api/food/:id`
-  - `POST /api/food` (Bearer token)
+  - `POST /api/food` (Bearer token; `restaurant_owner` or `admin` role; owners restricted to own restaurants)
 - **GroupBite:**
   - `GET /api/groups` (Bearer token)
   - `POST /api/groups` (Bearer token)

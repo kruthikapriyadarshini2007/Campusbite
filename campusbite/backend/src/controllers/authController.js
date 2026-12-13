@@ -53,6 +53,7 @@ export const signup = asyncHandler(async (req, res) => {
     name: name.trim(),
     email: normalizedEmail,
     passwordHash,
+    role: "student",
     college: college?.trim() || "SR University",
     campus: campus?.trim() || "SR University",
     preferredCuisines: cuisines || [],

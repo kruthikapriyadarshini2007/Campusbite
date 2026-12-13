@@ -4,7 +4,7 @@ const studentSchema = new mongoose.Schema({
   name: { type: String, trim: true },
   email: { type: String, trim: true, lowercase: true, unique: true, sparse: true },
   passwordHash: { type: String, select: false },
-  role: { type: String, enum: ["student", "admin"], default: "student" },
+  role: { type: String, enum: ["student", "restaurant_owner", "admin"], default: "student" },
   college: { type: String, trim: true, default: "SR University" },
   campus: { type: String, trim: true, default: "SR University" },
   preferredCuisines: [{ type: String, trim: true }],

@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Student from "../models/Student.js";
 import { ApiError } from "../utils/apiError.js";
 import { verifyAuthToken } from "../utils/jwt.js";
@@ -19,6 +20,10 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
   }
 
   const decoded = verifyAuthToken(token);
+  if (!decoded?.sub || !mongoose.isValidObjectId(decoded.sub)) {
+    throw new ApiError(401, "Invalid authentication token.");
+  }
+
   const student = await Student.findById(decoded.sub).select("-passwordHash");
   if (!student) {
     throw new ApiError(401, "Authenticated student account no longer exists.");
@@ -41,13 +46,15 @@ export const optionalAuth = asyncHandler(async (req, _res, next) => {
 
   try {
     const decoded = verifyAuthToken(token);
-    const student = await Student.findById(decoded.sub).select("-passwordHash");
-    if (student) {
-      req.student = student;
-      req.user = {
-        id: student._id.toString(),
-        role: student.role || "student"
-      };
+    if (decoded?.sub && mongoose.isValidObjectId(decoded.sub)) {
+      const student = await Student.findById(decoded.sub).select("-passwordHash");
+      if (student) {
+        req.student = student;
+        req.user = {
+          id: student._id.toString(),
+          role: student.role || "student"
+        };
+      }
     }
   } catch {
     // Ignore invalid optional tokens so public endpoints remain accessible.

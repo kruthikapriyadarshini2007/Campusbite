@@ -139,8 +139,9 @@ export const createRestaurant = asyncHandler(async (req, res) => {
     rating: parsedRating,
     isAvailable: isAvailable ?? true,
     imageUrl: typeof imageUrl === "string" ? imageUrl.trim() : "",
+    owner: req.student._id,
     createdBy: req.student._id,
-    isDemoData: Boolean(isDemoData)
+    isDemoData: req.student.role === "admin" ? Boolean(isDemoData) : false
   });
 
   res.status(201).json({

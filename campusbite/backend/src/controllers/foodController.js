@@ -184,13 +184,27 @@ export const createFood = asyncHandler(async (req, res) => {
     );
   }
 
+  const isAdmin = req.student.role === "admin";
   let resolvedCampus = typeof campus === "string" && campus.trim() ? campus.trim() : "SR University";
+
+  if (!isAdmin && (restaurant === undefined || restaurant === null || restaurant === "")) {
+    throw new ApiError(400, "A valid restaurant id is required when adding food items.");
+  }
+
   if (restaurant !== undefined && restaurant !== null && restaurant !== "") {
     assertValidObjectId(restaurant, "restaurant id");
     const existingRestaurant = await Restaurant.findById(restaurant);
     if (!existingRestaurant) {
       throw new ApiError(404, "Referenced restaurant not found.");
     }
+
+    if (!isAdmin) {
+      const restaurantOwnerId = existingRestaurant.owner || existingRestaurant.createdBy;
+      if (!restaurantOwnerId || restaurantOwnerId.toString() !== req.student._id.toString()) {
+        throw new ApiError(403, "You can only add food items to restaurants you own.");
+      }
+    }
+
     if (!campus) {
       resolvedCampus = existingRestaurant.campus;
     }
@@ -220,7 +234,7 @@ export const createFood = asyncHandler(async (req, res) => {
     preparationTimeMins: parsedPrepTime,
     tags: parsedTags,
     createdBy: req.student._id,
-    isDemoData: Boolean(isDemoData)
+    isDemoData: isAdmin ? Boolean(isDemoData) : false
   });
 
   const populatedFood = await Food.findById(food._id)
