@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { addVote, removeVote } from "../controllers/voteController.js";
+import { requireAuth } from "../middleware/authMiddleware.js";
 
 // mergeParams preserves :id from the parent /api/cuisines/:id/vote mount path.
 const router = Router({ mergeParams: true });
 
-// Protected voting routes (Member 2 will attach JWT authMiddleware to populate req.user).
-router.post("/", addVote);
-router.delete("/", removeVote);
+// Protected voting routes (requireAuth populates req.user and req.student).
+router.post("/", requireAuth, addVote);
+router.delete("/", requireAuth, removeVote);
 
 export default router;
 

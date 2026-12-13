@@ -5,6 +5,7 @@ import {
   listCuisineRequests
 } from "../controllers/cuisineController.js";
 import { getDemandAnalytics } from "../controllers/demandController.js";
+import { requireAuth } from "../middleware/authMiddleware.js";
 import voteRoutes from "./voteRoutes.js";
 
 const router = Router();
@@ -15,11 +16,11 @@ router.get("/", listCuisineRequests);
 router.get("/analytics/summary", getDemandAnalytics);
 router.get("/:id", getCuisineRequestById);
 
-// Protected create routes (Member 2 will attach JWT authMiddleware to populate req.user).
-router.post("/", createCuisineRequest);
-router.post("/request", createCuisineRequest);
+// Protected create routes (requireAuth populates req.user and req.student).
+router.post("/", requireAuth, createCuisineRequest);
+router.post("/request", requireAuth, createCuisineRequest);
 
-// Voting routes: POST and DELETE /api/cuisines/:id/vote
+// Voting routes: POST and DELETE /api/cuisines/:id/vote (protected in voteRoutes.js)
 router.use("/:id/vote", voteRoutes);
 
 export default router;
