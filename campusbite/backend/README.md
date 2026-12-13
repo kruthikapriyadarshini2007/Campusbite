@@ -1,0 +1,93 @@
+# CampusBite Backend
+
+Node.js + Express + MongoDB Atlas REST API for **CampusBite** (*Discover what your campus wants to eat*).
+
+## Setup
+
+1. Install dependencies:
+   ```powershell
+   cd backend
+   npm.cmd install
+   ```
+
+2. Configure environment variables by copying `.env.example` to `.env`:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   Required and optional environment variables (never commit `.env`):
+   - `PORT` — HTTP port (default `5000`)
+   - `MONGODB_URI` — MongoDB Atlas connection string
+   - `CLIENT_URL` — Allowed CORS origin(s), comma-separated (default `http://localhost:5173`)
+   - `NODE_ENV` — `development` or `production`
+   - `JWT_SECRET` — Secret key for signing student JWT tokens (required in `production`; dev fallback is used in non-production if unset)
+   - `JWT_EXPIRES_IN` — JWT expiration window (default `7d`)
+   - `SWIGGY_MCP_URL` — Optional Swiggy MCP endpoint (`https://mcp.swiggy.com/food`)
+   - `SWIGGY_ACCESS_TOKEN` — Optional user-scoped OAuth 2.1 Bearer token for Swiggy MCP
+
+3. Optional: Seed local SR University demo restaurants and food items (marked `isDemoData: true`):
+   ```powershell
+   npm.cmd run seed
+   ```
+
+4. Start the backend server:
+   ```powershell
+   npm.cmd run dev
+   ```
+   Or for standard execution:
+   ```powershell
+   npm.cmd start
+   ```
+
+5. Run automated API integration tests:
+   ```powershell
+   npm.cmd test
+   ```
+
+## API Overview
+
+Base URL: `http://localhost:5000/api`
+
+See [`docs/API_CONTRACT.md`](../docs/API_CONTRACT.md) for complete request/response shapes, authentication headers, error responses, and teammate integration contracts.
+
+### Implemented Core Endpoints (Member 2)
+
+- **Health:** `GET /api/health`
+- **Auth:**
+  - `POST /api/auth/signup` (alias: `POST /api/auth/register`)
+  - `POST /api/auth/login`
+  - `GET /api/auth/me` (Bearer token)
+- **Students:**
+  - `GET /api/students/me` (Bearer token)
+  - `PUT /api/students/me` / `PATCH /api/students/me` (Bearer token)
+- **Restaurants:**
+  - `GET /api/restaurants` (filters: `campus`, `cuisine`, `isAvailable`, `minRating`, `search`, `page`, `limit`)
+  - `GET /api/restaurants/:id`
+  - `POST /api/restaurants` (Bearer token)
+- **Food & Budget Discovery:**
+  - `GET /api/food` (filters: `cuisine`, `dietaryType`, `veg`, `minPrice`, `maxPrice`, `restaurant`, `campus`, `isAvailable`, `search`, `sort`, `page`, `limit`)
+  - `GET /api/food/:id`
+  - `POST /api/food` (Bearer token)
+- **GroupBite:**
+  - `GET /api/groups` (Bearer token)
+  - `POST /api/groups` (Bearer token)
+  - `POST /api/groups/join` (Bearer token, joins via `inviteCode`)
+  - `POST /api/groups/:id/join` (Bearer token)
+  - `GET /api/groups/:id` (Bearer token, member only)
+  - `PUT /api/groups/:id/preferences` (Bearer token, member only)
+  - `GET /api/groups/:id/suggestions` (Bearer token, member only)
+- **Swiggy Integration & Partner Insights:**
+  - `GET /api/integrations/swiggy/status`
+  - `GET /api/integrations/swiggy/fallback`
+  - `GET /api/integrations/swiggy/partner-insights`
+- **CampusCravings (Member 4, preserved):**
+  - `GET /api/cuisines`
+  - `POST /api/cuisines`
+  - `POST /api/cuisines/:id/vote`
+  - `GET /api/cuisines/analytics/summary`
+
+## Swiggy Integration Status & Limitations
+
+- **Current Status:** Not connected (`liveAvailable: false`, mode: `unavailable_using_local_fallback`).
+- **Investigation Findings:** No Swiggy MCP tools or OAuth credentials exist in this environment. Swiggy's official Food MCP server (`https://mcp.swiggy.com/food`) requires Streamable HTTP JSON-RPC requests authenticated with user-scoped **OAuth 2.1 + PKCE** Bearer tokens, and production deployment requires Swiggy Builders Club review.
+- **Behavior:** CampusBite does **not** fabricate live Swiggy restaurants, prices, or live checkout. Until OAuth 2.1 credentials are provided, `swiggyService.js` provides a clearly labelled local MongoDB fallback (`liveSwiggyData: false`) and demand-vs-supply partner insights derived from CampusCravings and local Restaurant records.
