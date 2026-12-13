@@ -1,6 +1,8 @@
 import { Route, Routes } from "react-router-dom";
 import Footer from "./components/Footer.jsx";
 import Navbar from "./components/Navbar.jsx";
+import BudgetFinder from "./pages/BudgetFinder.jsx";
+import FoodDiscovery from "./pages/FoodDiscovery.jsx";
 import HomePage from "./pages/HomePage.jsx";
 import Login from "./pages/Login.jsx";
 import ModulePlaceholder from "./pages/ModulePlaceholder.jsx";
@@ -23,30 +25,8 @@ export default function App() {
           <Route path="/profile" element={<Profile />} />
 
           {/* Phase 3 Student Frontend Modules */}
-          <Route
-            path="/discover"
-            element={
-              <ModulePlaceholder
-                badge="Phase 3 · Student Module"
-                title="Food Discovery"
-                description="Search dishes and restaurants around campus with cuisine, dietary, and price filters in Phase 3."
-                primaryAction={{ label: "Back to Home", to: "/" }}
-                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
-              />
-            }
-          />
-          <Route
-            path="/budget-finder"
-            element={
-              <ModulePlaceholder
-                badge="Phase 3 · Student Module"
-                title="Budget Finder"
-                description="Find good food strictly within your budget cap and compare meal options side by side in Phase 3."
-                primaryAction={{ label: "Back to Home", to: "/" }}
-                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
-              />
-            }
-          />
+          <Route path="/discover" element={<FoodDiscovery />} />
+          <Route path="/budget-finder" element={<BudgetFinder />} />
 
           {/* Teammate-Owned Modules (Placeholder routes until integrated) */}
           <Route

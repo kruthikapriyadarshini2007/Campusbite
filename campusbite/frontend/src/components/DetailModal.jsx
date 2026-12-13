@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 const MODAL_IMAGE_FALLBACK =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 220'%3E%3Crect width='400' height='220' fill='%23FFF2E3'/%3E%3Ccircle cx='200' cy='110' r='54' fill='%23FFFFFF' stroke='%230B2545' stroke-width='4'/%3E%3Ccircle cx='200' cy='110' r='36' fill='%23F28C28' opacity='0.88'/%3E%3C/svg%3E";
 
-export default function DetailModal({ item, type, onClose }) {
+export default function DetailModal({ item, type, relatedFoods = [], onClose }) {
   useEffect(() => {
     if (!item) return undefined;
     function handleKeyDown(event) {
@@ -80,11 +80,18 @@ export default function DetailModal({ item, type, onClose }) {
                   <span>Restaurant</span>
                   <strong>{restaurantName}</strong>
                 </div>
-                {item.prepTimeMinutes && (
+                {item.rating !== undefined && item.rating !== null ? (
                   <div className="cb-fact-box">
-                    <span>Prep Estimate</span>
-                    <strong>~{item.prepTimeMinutes} mins (demo)</strong>
+                    <span>Rating</span>
+                    <strong>★ {item.rating}</strong>
                   </div>
+                ) : (
+                  item.prepTimeMinutes && (
+                    <div className="cb-fact-box">
+                      <span>Prep Estimate</span>
+                      <strong>~{item.prepTimeMinutes} mins (demo)</strong>
+                    </div>
+                  )
                 )}
               </div>
               {item.description && <p className="cb-modal-desc">{item.description}</p>}
@@ -115,7 +122,7 @@ export default function DetailModal({ item, type, onClose }) {
                     <strong>{item.campus}</strong>
                   </div>
                 )}
-                {item.rating && (
+                {item.rating !== undefined && item.rating !== null && (
                   <div className="cb-fact-box">
                     <span>Rating</span>
                     <strong>★ {item.rating}</strong>
@@ -123,10 +130,34 @@ export default function DetailModal({ item, type, onClose }) {
                 )}
               </div>
               {item.address && <p className="cb-modal-desc">Location: {item.address}</p>}
+
+              {relatedFoods.length > 0 && (
+                <div className="cb-modal-related">
+                  <h3>Available Menu Highlights</h3>
+                  <ul>
+                    {relatedFoods.map((dish) => (
+                      <li key={dish._id}>
+                        <span>{dish.name} ({dish.cuisine})</span>
+                        <strong>₹{dish.price}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
 
           <div className="cb-modal-actions">
+            {item.swiggyUrl && (
+              <a
+                href={item.swiggyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cb-btn cb-btn-primary cb-btn-sm"
+              >
+                Open in Swiggy ↗
+              </a>
+            )}
             <Link to="/discover" className="cb-btn cb-btn-primary cb-btn-sm" onClick={onClose}>
               Explore More Food
             </Link>

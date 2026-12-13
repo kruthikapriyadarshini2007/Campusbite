@@ -277,7 +277,14 @@ export default function StudentDashboard() {
               <h2 id="dash-cuisines">Explore By Cuisine</h2>
               <p>Filter dashboard cards by cuisine or jump to full discovery</p>
             </div>
-            <Link to="/discover" className="cb-feature-link">
+            <Link
+              to={
+                activeCuisine !== "All"
+                  ? `/discover?cuisine=${encodeURIComponent(activeCuisine)}`
+                  : "/discover"
+              }
+              className="cb-feature-link"
+            >
               Full Food Discovery →
             </Link>
           </div>
@@ -505,6 +512,21 @@ export default function StudentDashboard() {
       <DetailModal
         item={detailModal.item}
         type={detailModal.type}
+        relatedFoods={
+          detailModal.type === "restaurant" && detailModal.item
+            ? foods.filter((food) => {
+                const restId = typeof food.restaurant === "object" ? food.restaurant?._id : null;
+                const restName =
+                  (typeof food.restaurant === "object" ? food.restaurant?.name : food.restaurant) ||
+                  food.restaurantName ||
+                  "";
+                return (
+                  (detailModal.item._id && restId === detailModal.item._id) ||
+                  restName.toLowerCase() === detailModal.item.name.toLowerCase()
+                );
+              })
+            : []
+        }
         onClose={() => setDetailModal({ item: null, type: "food" })}
       />
     </section>
