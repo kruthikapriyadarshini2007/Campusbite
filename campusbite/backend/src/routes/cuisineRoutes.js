@@ -1,16 +1,26 @@
 import { Router } from "express";
 import {
   createCuisineRequest,
-  listCuisineRequests,
-  voteForCuisineRequest
+  getCuisineRequestById,
+  listCuisineRequests
 } from "../controllers/cuisineController.js";
 import { getDemandAnalytics } from "../controllers/demandController.js";
+import { requireAuth } from "../middleware/authMiddleware.js";
+import voteRoutes from "./voteRoutes.js";
 
 const router = Router();
 
+// Public read routes
 router.get("/", listCuisineRequests);
-router.post("/", createCuisineRequest);
-router.post("/:id/vote", voteForCuisineRequest);
+// Keep static route before parameterized /:id route.
 router.get("/analytics/summary", getDemandAnalytics);
+router.get("/:id", getCuisineRequestById);
+
+// Protected create routes (requireAuth populates req.user and req.student).
+router.post("/", requireAuth, createCuisineRequest);
+router.post("/request", requireAuth, createCuisineRequest);
+
+// Voting routes: POST and DELETE /api/cuisines/:id/vote (protected in voteRoutes.js)
+router.use("/:id/vote", voteRoutes);
 
 export default router;
