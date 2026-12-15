@@ -627,4 +627,72 @@ describe("CampusCravings Backend API", () => {
       assert.equal(res.status, 400, `${path} should return 400`);
     }
   });
+
+  test("Demand analytics (/api/demand/analytics): verifies filtered, unfiltered, empty campus, and invalid query handling", async () => {
+    const filtered = await apiRequest(
+      `/demand/analytics?campus=${encodeURIComponent(primaryCampus.toLowerCase())}&limit=2`
+    );
+    assert.equal(filtered.status, 200);
+    assert.equal(filtered.data.campus, primaryCampus.toLowerCase());
+    assert.equal(filtered.data.totalRequests, 5);
+    assert.equal(filtered.data.totalVotes, 2);
+    assert.equal(filtered.data.topCuisines.length, 2);
+    assert.equal(filtered.data.topCuisines[0].cuisine.toLowerCase(), "chinese");
+    assert.equal(filtered.data.topCuisines[0].requests, 2);
+    assert.equal(filtered.data.topCuisines[0].votes, 2);
+    assert.equal(filtered.data.topDishes.length, 2);
+    assert.equal(filtered.data.topDishes[0].dish, "Noodles");
+    assert.equal(filtered.data.topDishes[0].votes, 2);
+    assert.deepEqual(filtered.data.budgetDistribution, [
+      { range: "Under 100", requests: 1, votes: 0 },
+      { range: "100-150", requests: 1, votes: 2 },
+      { range: "150-200", requests: 1, votes: 0 },
+      { range: "200-300", requests: 1, votes: 0 },
+      { range: "300+", requests: 1, votes: 0 }
+    ]);
+    assert.deepEqual(filtered.data.campusBreakdown, [
+      { campus: primaryCampus, requests: 5, votes: 2 }
+    ]);
+
+    const unfiltered = await apiRequest("/demand/analytics");
+    assert.equal(unfiltered.status, 200);
+    assert.equal(unfiltered.data.campus, "all");
+    assert.ok(unfiltered.data.totalRequests >= 6);
+    assert.ok(unfiltered.data.totalVotes >= 2);
+    assert.ok(
+      unfiltered.data.campusBreakdown.some(
+        (c) => c.campus === secondaryCampus && c.requests === 1
+      )
+    );
+
+    const emptyCampus = await apiRequest(
+      `/demand/analytics?campus=${encodeURIComponent(`Empty Campus ${suffix}`)}`
+    );
+    assert.equal(emptyCampus.status, 200);
+    assert.equal(emptyCampus.data.totalRequests, 0);
+    assert.equal(emptyCampus.data.totalVotes, 0);
+    assert.deepEqual(emptyCampus.data.topCuisines, []);
+    assert.deepEqual(emptyCampus.data.topDishes, []);
+    assert.deepEqual(emptyCampus.data.campusBreakdown, []);
+    assert.deepEqual(emptyCampus.data.budgetDistribution, [
+      { range: "Under 100", requests: 0, votes: 0 },
+      { range: "100-150", requests: 0, votes: 0 },
+      { range: "150-200", requests: 0, votes: 0 },
+      { range: "200-300", requests: 0, votes: 0 },
+      { range: "300+", requests: 0, votes: 0 }
+    ]);
+
+    const badQueries = [
+      "/demand/analytics?limit=0",
+      "/demand/analytics?limit=51",
+      "/demand/analytics?limit=abc",
+      "/demand/analytics?limit=1.5",
+      "/demand/analytics?campus="
+    ];
+    for (const path of badQueries) {
+      const res = await apiRequest(path);
+      assert.equal(res.status, 400, `${path} should return 400`);
+      assert.equal(typeof res.data.message, "string");
+    }
+  });
 });

@@ -8,6 +8,7 @@ import restaurantRoutes from "./routes/restaurantRoutes.js";
 import foodRoutes from "./routes/foodRoutes.js";
 import groupRoutes from "./routes/groupRoutes.js";
 import cuisineRoutes from "./routes/cuisineRoutes.js";
+import demandRoutes from "./routes/demandRoutes.js";
 import swiggyRoutes from "./routes/swiggyRoutes.js";
 
 function buildCorsOptions() {
@@ -50,6 +51,7 @@ export function createApp() {
   app.use("/api/food", foodRoutes);
   app.use("/api/groups", groupRoutes);
   app.use("/api/cuisines", cuisineRoutes);
+  app.use("/api/demand", demandRoutes);
   app.use("/api/integrations/swiggy", swiggyRoutes);
 
   app.use(notFoundHandler);
