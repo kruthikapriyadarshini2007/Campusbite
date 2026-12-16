@@ -1,34 +1,16 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import express from "express";
-import cors from "cors";
-import connectDB from "./src/config/db.js";
-import cuisineRoutes from "./src/routes/cuisineRoutes.js";
-
-const app = express();
-
-app.use(cors({
-  origin: process.env.CLIENT_URL || "http://localhost:5173"
-}));
-app.use(express.json());
-
-app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", service: "campusbite-api" });
-});
-
-app.use("/api/cuisines", cuisineRoutes);
-
-app.use((req, res) => {
-  res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
-});
+import app from "./src/app.js";
+import connectDB, { disconnectDB } from "./src/config/db.js";
 
 const PORT = process.env.PORT || 5000;
+let httpServer = null;
 
 async function startServer() {
   try {
     await connectDB();
-    app.listen(PORT, () => {
+    httpServer = app.listen(PORT, () => {
       console.log(`CampusBite API running on port ${PORT}`);
     });
   } catch (error) {
@@ -36,5 +18,22 @@ async function startServer() {
     process.exit(1);
   }
 }
+
+async function shutdown(signal) {
+  console.log(`Received ${signal}. Shutting down CampusBite API...`);
+  try {
+    if (httpServer) {
+      await new Promise((resolve) => httpServer.close(resolve));
+    }
+    await disconnectDB();
+    process.exit(0);
+  } catch (error) {
+    console.error("Error during shutdown:", error.message);
+    process.exit(1);
+  }
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 startServer();

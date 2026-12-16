@@ -86,7 +86,13 @@ The starter is a foundation, not a production-ready application. Authentication,
 - Open pull requests from feature branches into `develop`.
 - Merge `develop` into `main` only after integration testing.
 
-See [`docs/GITHUB_WORKFLOW.md`](docs/GITHUB_WORKFLOW.md) and [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
+See [`docs/GITHUB_WORKFLOW.md`](docs/GITHUB_WORKFLOW.md), [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md), and [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
+
+## Documentation & CampusCravings Module Reference
+
+- **CampusCravings & Demand Intelligence API Reference:** [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md) — covers public/JWT-protected endpoints (`GET /api/cuisines`, `GET /api/cuisines/:id`, `POST /api/cuisines`, `POST /api/cuisines/request`, `POST /api/cuisines/:id/vote`, `DELETE /api/cuisines/:id/vote`, `GET /api/demand/analytics`, `GET /api/cuisines/analytics/summary`), validation rules, Demand Dashboard integration fields, and 12 Postman test cases.
+- **Full Team API Contract:** [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)
+- **GitHub Branching & PR Guide:** [`docs/GITHUB_WORKFLOW.md`](docs/GITHUB_WORKFLOW.md)
 
 ## Security
 
