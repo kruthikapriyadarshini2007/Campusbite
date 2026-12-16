@@ -12,7 +12,8 @@ const router = Router();
 
 // Public read routes
 router.get("/", listCuisineRequests);
-// Keep static route before parameterized /:id route.
+// Keep static routes before parameterized /:id route.
+router.get("/requests", listCuisineRequests);
 router.get("/analytics/summary", getDemandAnalytics);
 router.get("/:id", getCuisineRequestById);
 

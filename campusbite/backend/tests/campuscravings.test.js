@@ -400,6 +400,13 @@ describe("CampusCravings Backend API", () => {
       [80, 120, 150, 250, 350]
     );
 
+    const aliasList = await apiRequest(
+      `/cuisines/requests?campus=${encodeURIComponent(primaryCampus)}&sort=budget_asc`
+    );
+    assert.equal(aliasList.status, 200);
+    assert.deepEqual(aliasList.data.requests, budgetAsc.data.requests);
+    assert.deepEqual(aliasList.data.pagination, budgetAsc.data.pagination);
+
     const budgetDesc = await apiRequest(
       `/cuisines?campus=${encodeURIComponent(primaryCampus)}&sort=budget_desc`
     );
@@ -574,6 +581,7 @@ describe("CampusCravings Backend API", () => {
     assert.equal(filtered.status, 200);
     assert.equal(filtered.data.totalRequests, 5);
     assert.equal(filtered.data.totalVotes, 2);
+    assert.equal(filtered.data.averageBudget, 190);
     assert.equal(filtered.data.topCuisines.length, 2);
     assert.equal(filtered.data.topCuisines[0].cuisine.toLowerCase(), "chinese");
     assert.equal(filtered.data.topCuisines[0].requests, 2);
@@ -597,6 +605,8 @@ describe("CampusCravings Backend API", () => {
     assert.equal(allAnalytics.data.campus, "all");
     assert.ok(allAnalytics.data.totalRequests >= 6);
     assert.ok(allAnalytics.data.totalVotes >= 2);
+    assert.equal(typeof allAnalytics.data.averageBudget, "number");
+    assert.ok(allAnalytics.data.averageBudget > 0);
     assert.ok(allAnalytics.data.campusBreakdown.some((c) => c.campus === secondaryCampus && c.requests === 1));
 
     const emptyCampus = await apiRequest(
@@ -605,6 +615,7 @@ describe("CampusCravings Backend API", () => {
     assert.equal(emptyCampus.status, 200);
     assert.equal(emptyCampus.data.totalRequests, 0);
     assert.equal(emptyCampus.data.totalVotes, 0);
+    assert.equal(emptyCampus.data.averageBudget, 0);
     assert.deepEqual(emptyCampus.data.topCuisines, []);
     assert.deepEqual(emptyCampus.data.topDishes, []);
     assert.deepEqual(emptyCampus.data.campusBreakdown, []);
@@ -636,6 +647,7 @@ describe("CampusCravings Backend API", () => {
     assert.equal(filtered.data.campus, primaryCampus.toLowerCase());
     assert.equal(filtered.data.totalRequests, 5);
     assert.equal(filtered.data.totalVotes, 2);
+    assert.equal(filtered.data.averageBudget, 190);
     assert.equal(filtered.data.topCuisines.length, 2);
     assert.equal(filtered.data.topCuisines[0].cuisine.toLowerCase(), "chinese");
     assert.equal(filtered.data.topCuisines[0].requests, 2);
@@ -659,6 +671,8 @@ describe("CampusCravings Backend API", () => {
     assert.equal(unfiltered.data.campus, "all");
     assert.ok(unfiltered.data.totalRequests >= 6);
     assert.ok(unfiltered.data.totalVotes >= 2);
+    assert.equal(typeof unfiltered.data.averageBudget, "number");
+    assert.ok(unfiltered.data.averageBudget > 0);
     assert.ok(
       unfiltered.data.campusBreakdown.some(
         (c) => c.campus === secondaryCampus && c.requests === 1
@@ -671,6 +685,7 @@ describe("CampusCravings Backend API", () => {
     assert.equal(emptyCampus.status, 200);
     assert.equal(emptyCampus.data.totalRequests, 0);
     assert.equal(emptyCampus.data.totalVotes, 0);
+    assert.equal(emptyCampus.data.averageBudget, 0);
     assert.deepEqual(emptyCampus.data.topCuisines, []);
     assert.deepEqual(emptyCampus.data.topDishes, []);
     assert.deepEqual(emptyCampus.data.campusBreakdown, []);

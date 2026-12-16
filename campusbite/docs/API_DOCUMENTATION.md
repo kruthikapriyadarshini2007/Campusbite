@@ -38,7 +38,7 @@
 
 ### A. List Cuisine Requests
 - **Method:** `GET`
-- **Endpoint:** `/api/cuisines`
+- **Endpoints:** `/api/cuisines` *(primary)* and `/api/cuisines/requests` *(alias)*
 - **Authentication:** Public (no token required)
 - **Query Parameters (all optional):**
   - `campus` — Case-insensitive exact campus match (e.g., `SR University`). Empty/whitespace values are ignored.
@@ -51,8 +51,9 @@
     - `budget_desc`: highest `preferredBudget` first
   - `page` — Positive integer (default `1`).
   - `limit` — Positive integer (default `20`, capped at `100`).
-- **Example Request:**
-  `GET /api/cuisines?campus=SR%20University&cuisine=Chinese&status=open&sort=votes&page=1&limit=20`
+- **Example Requests:**
+  - `GET /api/cuisines?campus=SR%20University&cuisine=Chinese&status=open&sort=votes&page=1&limit=20`
+  - `GET /api/cuisines/requests?campus=SR%20University&cuisine=Chinese&status=open&sort=votes&page=1&limit=20`
 - **Success Response (`200 OK`):**
   ```json
   {
@@ -235,6 +236,7 @@
     "campus": "SR University",
     "totalRequests": 5,
     "totalVotes": 2,
+    "averageBudget": 190,
     "topCuisines": [
       {
         "cuisine": "Chinese",
@@ -275,7 +277,7 @@
   - All numbers come from real MongoDB `CuisineRequest` records via one `$facet` aggregation pipeline (never hardcoded).
   - Grouping happens directly on `CuisineRequest` without `$lookup`/`$unwind` on `Vote`, preventing vote double-counting.
   - Budget buckets use lower-inclusive, upper-exclusive bounds: `< 100`, `100–149`, `150–199`, `200–299`, and `>= 300`.
-  - When no matching records exist, `totalRequests` and `totalVotes` are `0`, list arrays are `[]`, and all five `budgetDistribution` ranges return `0` counts.
+  - When no matching records exist, `totalRequests`, `totalVotes`, and `averageBudget` are `0`, list arrays are `[]`, and all five `budgetDistribution` ranges return `0` counts.
 - **Error Responses:**
   - `400 Bad Request`: Empty or `> 100`-char `campus` (`"campus query parameter must be a non-empty string."`), or non-integer/out-of-range `limit` (`"limit must be an integer between 1 and 50."`).
   - `500 Internal Server Error`: `{ "message": "Could not calculate demand analytics." }`
@@ -288,6 +290,7 @@
 |---|---|---|
 | Total Requests KPI | `DemandCard.jsx` | `totalRequests` |
 | Total Votes KPI | `DemandCard.jsx` | `totalVotes` |
+| Average Budget KPI | `DemandCard.jsx` | `averageBudget` |
 | Top Cuisines Bar/Pie Chart | `CuisineChart.jsx` | `topCuisines` (`cuisine`, `requests`, `votes`) |
 | Top Requested Dishes List | `DemandDashboard.jsx` | `topDishes` (`dish`, `cuisine`, `requests`, `votes`) |
 | Budget Range Distribution Chart | `DemandDashboard.jsx` | `budgetDistribution` (`range`, `requests`, `votes`) |
@@ -308,12 +311,12 @@
 | 1 | Successful cuisine request | `POST /api/cuisines/request` *(or `POST /api/cuisines`)* | `Content-Type: application/json`, `Authorization: Bearer {{jwtToken}}` | `{"campus":"SR University","cuisine":"Chinese","dish":"Noodles","preferredBudget":150,"note":"More affordable options"}` | `201` | `{ "message": "Cuisine request submitted.", "request": { ... "status": "open", "voteCount": 0 } }` |
 | 2 | Empty cuisine request | `POST /api/cuisines` | `Content-Type: application/json`, `Authorization: Bearer {{jwtToken}}` | `{"campus":"SR University","cuisine":"","preferredBudget":150}` | `400` | `{ "message": "cuisine is required and must be a non-empty string." }` |
 | 3 | Invalid budget (`0` or negative) | `POST /api/cuisines` | `Content-Type: application/json`, `Authorization: Bearer {{jwtToken}}` | `{"campus":"SR University","cuisine":"Chinese","preferredBudget":0}` | `400` | `{ "message": "preferredBudget is required and must be a positive number." }` |
-| 4 | Successful request retrieval | `GET /api/cuisines?campus=SR%20University&page=1&limit=10` | None | None | `200` | `{ "requests": [...], "pagination": { "total": ..., "page": 1, "limit": 10, "totalPages": ... } }` |
+| 4 | Successful request retrieval | `GET /api/cuisines?campus=SR%20University&page=1&limit=10` *(or `GET /api/cuisines/requests`)* | None | None | `200` | `{ "requests": [...], "pagination": { "total": ..., "page": 1, "limit": 10, "totalPages": ... } }` |
 | 5 | Invalid request ID | `GET /api/cuisines/invalid-id` | None | None | `400` | `{ "message": "Invalid cuisine request ID." }` |
 | 6 | Voting successfully | `POST /api/cuisines/{{requestId}}/vote` | `Authorization: Bearer {{jwtToken}}` | None | `201` | `{ "message": "Vote recorded.", "requestId": "{{requestId}}", "voteCount": 1 }` |
 | 7 | Attempting to vote twice | `POST /api/cuisines/{{requestId}}/vote` *(same student)* | `Authorization: Bearer {{jwtToken}}` | None | `409` | `{ "message": "You have already voted on this cuisine request." }` |
 | 8 | Removing a vote | `DELETE /api/cuisines/{{requestId}}/vote` *(voter's token)* | `Authorization: Bearer {{jwtToken}}` | None | `200` | `{ "message": "Vote removed.", "requestId": "{{requestId}}", "voteCount": 0 }` |
-| 9 | Requesting analytics (all) | `GET /api/demand/analytics` | None | None | `200` | `{ "campus": "all", "totalRequests": ..., "totalVotes": ..., "topCuisines": [...], "topDishes": [...], "budgetDistribution": [...], "campusBreakdown": [...] }` |
+| 9 | Requesting analytics (all) | `GET /api/demand/analytics` | None | None | `200` | `{ "campus": "all", "totalRequests": ..., "totalVotes": ..., "averageBudget": ..., "topCuisines": [...], "topDishes": [...], "budgetDistribution": [...], "campusBreakdown": [...] }` |
 | 10 | Analytics filtered by campus | `GET /api/demand/analytics?campus=SR%20University` | None | None | `200` | `{ "campus": "SR University", "totalRequests": ..., "totalVotes": ..., "topCuisines": [...], ... }` |
 | 11 | Unauthorized write request | `POST /api/cuisines` *(no token)* | `Content-Type: application/json` | `{"campus":"SR University","cuisine":"Chinese","preferredBudget":150}` | `401` | `{ "success": false, "message": "Authentication required. Provide a Bearer token." }` |
 | 12 | Voting on a nonexistent request | `POST /api/cuisines/65f000000000000000000000/vote` | `Authorization: Bearer {{jwtToken}}` | None | `404` | `{ "message": "Cuisine request not found." }` |

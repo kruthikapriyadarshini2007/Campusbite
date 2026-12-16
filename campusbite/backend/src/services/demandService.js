@@ -70,7 +70,8 @@ export async function getDemandAnalytics({ campus, limit } = {}) {
             $group: {
               _id: null,
               totalRequests: { $sum: 1 },
-              totalVotes: { $sum: "$voteCount" }
+              totalVotes: { $sum: "$voteCount" },
+              averageBudget: { $avg: "$preferredBudget" }
             }
           }
         ],
@@ -156,12 +157,21 @@ export async function getDemandAnalytics({ campus, limit } = {}) {
     }
   ]);
 
-  const summary = aggregated?.summary?.[0] || { totalRequests: 0, totalVotes: 0 };
+  const summary = aggregated?.summary?.[0] || {
+    totalRequests: 0,
+    totalVotes: 0,
+    averageBudget: 0
+  };
+  const averageBudget =
+    typeof summary.averageBudget === "number" && Number.isFinite(summary.averageBudget)
+      ? Math.round(summary.averageBudget * 100) / 100
+      : 0;
 
   return {
     campus: campusLabel,
     totalRequests: summary.totalRequests,
     totalVotes: summary.totalVotes,
+    averageBudget,
     topCuisines: aggregated?.topCuisines || [],
     topDishes: aggregated?.topDishes || [],
     budgetDistribution: formatBudgetDistribution(aggregated?.budgetBuckets),
