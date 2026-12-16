@@ -290,18 +290,28 @@ Returns suggestions computed from real MongoDB `Food` and `Restaurant` records:
 
 ---
 
-## CampusCravings (Member 4)
+## CampusCravings & Demand Intelligence (Member 4)
+
+See [`docs/API_DOCUMENTATION.md`](API_DOCUMENTATION.md) for complete schemas, validation rules, error responses, and Postman test cases.
 
 ### List requests
-`GET /cuisines?campus=SR%20University`
+`GET /cuisines?campus=SR%20University&cuisine=Chinese&status=open&sort=votes&page=1&limit=20`
+
+Response (`200 OK`): `{ "requests": [ ... ], "pagination": { "total", "page", "limit", "totalPages" } }`
+
+### Get single request
+`GET /cuisines/:id`
+
+Response (`200 OK`): `{ "request": { ... } }` (`400` on invalid ObjectId, `404` if not found)
 
 ### Create a request
-`POST /cuisines`
+`POST /cuisines` (alias: `POST /cuisines/request`) — **Auth Required (`Authorization: Bearer <token>`)**
+
+Student identity is derived from `req.user.id` (never send `studentId` in the body).
 
 Request:
 ```json
 {
-  "studentId": "REPLACE_WITH_STUDENT_OBJECT_ID",
   "campus": "SR University",
   "cuisine": "Chinese",
   "dish": "Noodles",
@@ -310,25 +320,29 @@ Request:
 }
 ```
 
-### Vote
-`POST /cuisines/:id/vote`
+Response (`201 Created`): `{ "message": "Cuisine request submitted.", "request": { ... } }`
 
-Request:
-```json
-{
-  "studentId": "REPLACE_WITH_STUDENT_OBJECT_ID"
-}
-```
+### Vote on a request
+`POST /cuisines/:id/vote` — **Auth Required (`Authorization: Bearer <token>`)**
 
-The starter vote route stores a vote and increments the request's vote count. It is intended for local development only. Add authentication, ownership checks, unique indexes and robust duplicate-vote handling before a public deployment.
+Body: none required. Enforces one vote per student per request (`409` on duplicate vote, `400` if request is `closed`).
+
+Response (`201 Created`): `{ "message": "Vote recorded.", "requestId": "...", "voteCount": 1 }`
+
+### Remove own vote
+`DELETE /cuisines/:id/vote` — **Auth Required (`Authorization: Bearer <token>`)**
+
+Response (`200 OK`): `{ "message": "Vote removed.", "requestId": "...", "voteCount": 0 }` (`404` if request missing or student has not voted)
 
 ### Demand Analytics
-`GET /cuisines/analytics/summary?campus=SR%20University`
+`GET /demand/analytics?campus=SR%20University&limit=10` (compatibility alias: `GET /cuisines/analytics/summary`)
+
+Response (`200 OK`): `{ "campus", "totalRequests", "totalVotes", "topCuisines", "topDishes", "budgetDistribution", "campusBreakdown" }`
 
 ---
 
 ## Teammate Coordination Notes
 
-- **Member 1 (Student Frontend):** Can wire login/signup to `/api/auth/signup` and `/api/auth/login`, store the JWT token, and call `/api/restaurants`, `/api/food?cuisine=...&maxPrice=...`, and `/api/students/me`.
-- **Member 3 (GroupBite & Dashboard Frontend):** Can wire `frontend/src/services/api.js` (with `Authorization: Bearer <token>`) to `/api/groups`, `/api/groups/join`, `/api/groups/:id`, `/api/groups/:id/preferences`, and `/api/groups/:id/suggestions`. Timetable endpoints (`PUT /timetable`, `GET /timetable/recommendations`) remain open for Member 2 + Member 3 coordination if needed.
-- **Member 4 (CampusCravings & Demand):** Existing `/api/cuisines` and `/api/cuisines/analytics/summary` endpoints remain untouched. When ready to protect CampusCravings routes, Member 4 can import `requireAuth` from `backend/src/middleware/authMiddleware.js` and use `req.student._id` instead of body `studentId`.
+- **Member 1 (Student Frontend):** Can wire login/signup to `/api/auth/signup` and `/api/auth/login`, store the JWT token, and call `/api/restaurants`, `/api/food?cuisine=...&maxPrice=...`, `/api/students/me`, and `/api/cuisines` (with `Authorization: Bearer <token>` for creating requests and voting).
+- **Member 3 (GroupBite & Dashboard Frontend):** Can wire `frontend/src/services/api.js` (with `Authorization: Bearer <token>`) to `/api/groups`, `/api/groups/join`, `/api/groups/:id`, `/api/groups/:id/preferences`, `/api/groups/:id/suggestions`, and `/api/demand/analytics` (consuming `totalRequests`, `totalVotes`, `topCuisines`, `topDishes`, `budgetDistribution`, and `campusBreakdown`). Timetable endpoints (`PUT /timetable`, `GET /timetable/recommendations`) remain open for Member 2 + Member 3 coordination if needed.
+- **Member 4 (CampusCravings & Demand):** Implemented and integrated with `requireAuth` (`req.user.id`), `DELETE /api/cuisines/:id/vote`, `demandService.js`, and `/api/demand/analytics` mounted in `backend/src/app.js`. See [`docs/API_DOCUMENTATION.md`](API_DOCUMENTATION.md) for full details.
