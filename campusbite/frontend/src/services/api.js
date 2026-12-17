@@ -1,3 +1,4 @@
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 const AUTH_STORAGE_KEY = "campusbite_auth";
 const MAX_REQUEST_LIMIT = 50;
@@ -44,6 +45,10 @@ function normalizeLimit(limit) {
   const parsed = Math.trunc(Number(limit));
   if (!Number.isFinite(parsed) || parsed < 1) return undefined;
   return Math.min(parsed, MAX_REQUEST_LIMIT);
+}
+function normalizeCampus(campus) {
+  if (typeof campus !== "string") return "";
+  return campus.trim();
 }
 
 /**
@@ -128,8 +133,13 @@ export function getGroupSuggestions(groupId) {
 
 export function getCuisineRequests(campus, options = {}) {
   const { limit, ...rest } = options || {};
+
   return apiRequest(
-    `/cuisines${buildQuery({ ...rest, campus, limit: normalizeLimit(limit) })}`
+    `/cuisines${buildQuery({
+      ...rest,
+      campus: normalizeCampus(campus),
+      limit: normalizeLimit(limit)
+    })}`
   );
 }
 
@@ -154,7 +164,11 @@ export function removeVoteForCuisineRequest(requestId) {
 
 export function getDemandAnalytics(campus, options = {}) {
   const { limit } = options || {};
+
   return apiRequest(
-    `/demand/analytics${buildQuery({ campus, limit: normalizeLimit(limit) })}`
+    `/demand/analytics${buildQuery({
+      campus: normalizeCampus(campus),
+      limit: normalizeLimit(limit)
+    })}`
   );
 }

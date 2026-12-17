@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
 import CuisineChart from "../components/CuisineChart.jsx";
 import DemandCard from "../components/DemandCard.jsx";
-import { getCuisineRequests, getDemandAnalytics } from "../services/api.js";
+import {
+  getCuisineRequests,
+  getDemandAnalytics
+} from "../services/api.js";
 import "../styles/demand.css";
 
 const ANALYTICS_MAX_LIMIT = 50;
@@ -20,7 +30,9 @@ function formatBudgetBucketLabel(bucketId) {
 function inferFoodCategory(req) {
   if (req?.mealType) return req.mealType;
   if (req?.category) return req.category;
+
   const text = `${req?.cuisine || ""} ${req?.dish || ""}`.toLowerCase();
+
   if (
     text.includes("breakfast") ||
     text.includes("idli") ||
@@ -30,6 +42,7 @@ function inferFoodCategory(req) {
   ) {
     return "Breakfast & Tiffin";
   }
+
   if (
     text.includes("snack") ||
     text.includes("momo") ||
@@ -44,6 +57,7 @@ function inferFoodCategory(req) {
   ) {
     return "Quick Snacks";
   }
+
   if (
     text.includes("salad") ||
     text.includes("healthy") ||
@@ -53,7 +67,24 @@ function inferFoodCategory(req) {
   ) {
     return "Healthy & Bowls";
   }
+
   return "Full Meals & Bowls";
+}
+
+function getTimestamp(value) {
+  if (!value) return null;
+
+  const timestamp = new Date(value).getTime();
+
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function getBudgetBucket(budget) {
+  if (budget < 100) return "0";
+  if (budget < 150) return "100";
+  if (budget < 200) return "150";
+  if (budget < 300) return "200";
+  return "300+";
 }
 
 export default function DemandDashboard() {
@@ -65,16 +96,27 @@ export default function DemandDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
 
+  const requestIdRef = useRef(0);
+
   const loadAnalytics = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    const activeCampus = campusFilter.trim();
+
     setIsLoading(true);
     setErrorMessage("");
-    const activeCampus = campusFilter.trim();
 
     try {
       const [summaryRes, requestsRes] = await Promise.all([
-        getDemandAnalytics(activeCampus, { limit: ANALYTICS_MAX_LIMIT }),
-        getCuisineRequests(activeCampus, { limit: REQUESTS_FETCH_LIMIT })
+        getDemandAnalytics(activeCampus, {
+          limit: ANALYTICS_MAX_LIMIT
+        }),
+        getCuisineRequests(activeCampus, {
+          limit: REQUESTS_FETCH_LIMIT
+        })
       ]);
+
+      // Ignore results belonging to an older request.
+      if (requestId !== requestIdRef.current) return;
 
       const reqList = Array.isArray(requestsRes)
         ? requestsRes
@@ -90,20 +132,29 @@ export default function DemandDashboard() {
       setTotalMatchingRequests(totalCount);
 
       const discoveredCampuses = (summaryRes?.campusBreakdown || [])
-        .map((entry) => entry.campus)
+        .map((entry) => entry.campus?.trim())
         .filter(Boolean);
+
       if (discoveredCampuses.length > 0) {
-        setKnownCampuses((prev) => Array.from(new Set([...prev, ...discoveredCampuses])));
+        setKnownCampuses((prev) =>
+          Array.from(new Set([...prev, ...discoveredCampuses]))
+        );
       }
     } catch (error) {
+      if (requestId !== requestIdRef.current) return;
+
       setSummaryData(null);
       setRequests([]);
       setTotalMatchingRequests(0);
+
       setErrorMessage(
-        error.message || "Could not load campus demand analytics from the backend."
+        error.message ||
+        "Could not load campus demand analytics from the backend."
       );
     } finally {
-      setIsLoading(false);
+      if (requestId === requestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [campusFilter]);
 
@@ -111,50 +162,96 @@ export default function DemandDashboard() {
     loadAnalytics();
   }, [loadAnalytics]);
 
+  // Invalidate pending requests when this page unmounts.
+  useEffect(() => {
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, []);
+
   const topCuisineChartItems = useMemo(() => {
     const apiTop = summaryData?.topCuisines || summaryData?.cuisines;
+
     if (Array.isArray(apiTop) && apiTop.length > 0) {
       return apiTop.map((item) => ({
         label: item._id || item.cuisine || "Unknown",
         primaryValue: Number(item.votes ?? item.totalVotes ?? 0),
-        secondaryValue: Number(item.requests ?? item.totalRequests ?? 0)
+        secondaryValue: Number(
+          item.requests ?? item.totalRequests ?? 0
+        )
       }));
     }
 
     const grouped = new Map();
+
     requests.forEach((req) => {
       const key = req.cuisine || "Other";
-      const existing = grouped.get(key) || { label: key, primaryValue: 0, secondaryValue: 0 };
+      const existing = grouped.get(key) || {
+        label: key,
+        primaryValue: 0,
+        secondaryValue: 0
+      };
+
       existing.primaryValue += Number(req.voteCount || 0);
       existing.secondaryValue += 1;
       grouped.set(key, existing);
     });
 
     return Array.from(grouped.values()).sort(
-      (a, b) => b.primaryValue - a.primaryValue || b.secondaryValue - a.secondaryValue
+      (a, b) =>
+        b.primaryValue - a.primaryValue ||
+        b.secondaryValue - a.secondaryValue
     );
   }, [summaryData, requests]);
 
   const budgetChartItems = useMemo(() => {
-    const apiBuckets = summaryData?.budgetDistribution || summaryData?.budgetRanges;
+    const apiBuckets =
+      summaryData?.budgetDistribution || summaryData?.budgetRanges;
+
     if (Array.isArray(apiBuckets) && apiBuckets.length > 0) {
       return apiBuckets.map((bucket) => {
         const count = Number(bucket.requests ?? bucket.count ?? 0);
         const votes = Number(bucket.votes ?? 0);
+
         return {
-          label: bucket.range || bucket.label || formatBudgetBucketLabel(bucket._id),
+          label:
+            bucket.range ||
+            bucket.label ||
+            formatBudgetBucketLabel(bucket._id),
           primaryValue: count,
           metricText: `${count} request${count === 1 ? "" : "s"} · ${votes} vote${votes === 1 ? "" : "s"}`
         };
       });
     }
-    return [];
-  }, [summaryData]);
+
+    // Fallback: calculate budget distribution from fetched requests.
+    const grouped = new Map();
+
+    requests.forEach((req) => {
+      const budget = Number(req.preferredBudget);
+
+      if (!Number.isFinite(budget) || budget <= 0) return;
+
+      const bucketId = getBudgetBucket(budget);
+      grouped.set(bucketId, (grouped.get(bucketId) || 0) + 1);
+    });
+
+    return Array.from(grouped.entries())
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([bucketId, count]) => ({
+        label: formatBudgetBucketLabel(bucketId),
+        primaryValue: count,
+        metricText: `${count} request${count === 1 ? "" : "s"}`
+      }));
+  }, [summaryData, requests]);
 
   const topDishChartItems = useMemo(() => {
     const apiDishes = summaryData?.topDishes || [];
+
     return apiDishes.map((item) => ({
-      label: item.cuisine ? `${item.dish} (${item.cuisine})` : item.dish,
+      label: item.cuisine
+        ? `${item.dish} (${item.cuisine})`
+        : item.dish,
       primaryValue: Number(item.votes ?? 0),
       secondaryValue: Number(item.requests ?? 0)
     }));
@@ -162,6 +259,7 @@ export default function DemandDashboard() {
 
   const campusBreakdownItems = useMemo(() => {
     const apiCampuses = summaryData?.campusBreakdown || [];
+
     return apiCampuses.map((item) => ({
       label: item.campus || "Unknown",
       primaryValue: Number(item.votes ?? 0),
@@ -170,13 +268,17 @@ export default function DemandDashboard() {
   }, [summaryData]);
 
   const categoryChartItems = useMemo(() => {
-    const apiCategories = summaryData?.byMealType || summaryData?.categories;
+    const apiCategories =
+      summaryData?.byMealType || summaryData?.categories;
+
     if (Array.isArray(apiCategories) && apiCategories.length > 0) {
       return apiCategories.map((cat) => {
         const count = Number(cat.requests ?? cat.count ?? 0);
         const votes = Number(cat.votes ?? 0);
+
         return {
-          label: cat._id || cat.mealType || cat.category || "General",
+          label:
+            cat._id || cat.mealType || cat.category || "General",
           primaryValue: count,
           metricText: `${count} requests · ${votes} votes`
         };
@@ -184,9 +286,15 @@ export default function DemandDashboard() {
     }
 
     const grouped = new Map();
+
     requests.forEach((req) => {
       const label = inferFoodCategory(req);
-      const curr = grouped.get(label) || { label, count: 0, votes: 0 };
+      const curr = grouped.get(label) || {
+        label,
+        count: 0,
+        votes: 0
+      };
+
       curr.count += 1;
       curr.votes += Number(req.voteCount || 0);
       grouped.set(label, curr);
@@ -202,27 +310,76 @@ export default function DemandDashboard() {
   }, [summaryData, requests]);
 
   const trendChartItems = useMemo(() => {
-    const apiTrends = summaryData?.trends || summaryData?.votingTrends;
+    const apiTrends =
+      summaryData?.trends || summaryData?.votingTrends;
+
     if (Array.isArray(apiTrends) && apiTrends.length > 0) {
-      return apiTrends.map((t) => ({
-        label: t.label || t._id || t.date,
-        primaryValue: Number(t.votes ?? 0),
-        secondaryValue: Number(t.requests ?? 0)
-      }));
+      return apiTrends
+        .map((t, index) => {
+          const dateValue = t.date || t._id || t.label;
+
+          return {
+            label: t.label || t._id || t.date || "Unknown",
+            primaryValue: Number(t.votes ?? 0),
+            secondaryValue: Number(t.requests ?? 0),
+            timestamp: getTimestamp(dateValue),
+            originalIndex: index
+          };
+        })
+        .sort((a, b) => {
+          if (a.timestamp === null && b.timestamp === null) {
+            return a.originalIndex - b.originalIndex;
+          }
+
+          if (a.timestamp === null) return 1;
+          if (b.timestamp === null) return -1;
+
+          return a.timestamp - b.timestamp;
+        })
+        .slice(-7)
+        .map(({ label, primaryValue, secondaryValue }) => ({
+          label,
+          primaryValue,
+          secondaryValue
+        }));
     }
 
     const byDate = new Map();
+
     requests.forEach((req) => {
-      const dateStr = req.createdAt
-        ? new Date(req.createdAt).toLocaleDateString("en-IN", { month: "short", day: "numeric" })
-        : "Recent";
-      const curr = byDate.get(dateStr) || { label: dateStr, primaryValue: 0, secondaryValue: 0 };
+      const timestamp = getTimestamp(req.createdAt);
+
+      if (timestamp === null) return;
+
+      const date = new Date(timestamp);
+      const dateKey = date.toISOString().slice(0, 10);
+
+      const label = date.toLocaleDateString("en-IN", {
+        month: "short",
+        day: "numeric"
+      });
+
+      const curr = byDate.get(dateKey) || {
+        label,
+        primaryValue: 0,
+        secondaryValue: 0,
+        timestamp
+      };
+
       curr.primaryValue += Number(req.voteCount || 0);
       curr.secondaryValue += 1;
-      byDate.set(dateStr, curr);
+
+      byDate.set(dateKey, curr);
     });
 
-    return Array.from(byDate.values()).slice(-7);
+    return Array.from(byDate.values())
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .slice(-7)
+      .map(({ label, primaryValue, secondaryValue }) => ({
+        label,
+        primaryValue,
+        secondaryValue
+      }));
   }, [summaryData, requests]);
 
   const kpis = useMemo(() => {
@@ -234,7 +391,7 @@ export default function DemandDashboard() {
         totalVotesSubtitle: "Loading votes...",
         avgBudgetDisplay: "—",
         avgBudgetSubtitle: "Loading budget...",
-        avgBudgetNumeric: 0,
+        avgBudgetNumeric: null,
         topCuisine: "—",
         topCuisineSubtitle: "Loading demand...",
         topCuisineBadge: undefined
@@ -249,66 +406,103 @@ export default function DemandDashboard() {
         totalVotesSubtitle: "Unavailable due to API error",
         avgBudgetDisplay: "—",
         avgBudgetSubtitle: "Unavailable due to API error",
-        avgBudgetNumeric: 0,
+        avgBudgetNumeric: null,
         topCuisine: "—",
         topCuisineSubtitle: "Unavailable due to API error",
         topCuisineBadge: undefined
       };
     }
 
-    const totalRequests = summaryData?.totalRequests ?? requests.length;
+    const totalRequests =
+      summaryData?.totalRequests ?? requests.length;
+
     const totalVotes =
       summaryData?.totalVotes ??
-      requests.reduce((sum, r) => sum + Number(r.voteCount || 0), 0);
+      requests.reduce(
+        (sum, r) => sum + Number(r.voteCount || 0),
+        0
+      );
 
     const hasBackendAvg =
       typeof summaryData?.averageBudget === "number" &&
-      Number.isFinite(summaryData.averageBudget);
+      Number.isFinite(summaryData.averageBudget) &&
+      summaryData.averageBudget > 0;
 
     const budgets = requests
       .map((r) => Number(r.preferredBudget))
       .filter((n) => Number.isFinite(n) && n > 0);
+
     const clientAvgBudget =
       budgets.length > 0
-        ? Math.round((budgets.reduce((a, b) => a + b, 0) / budgets.length) * 100) / 100
-        : 0;
+        ? Math.round(
+          (budgets.reduce((a, b) => a + b, 0) /
+            budgets.length) *
+          100
+        ) / 100
+        : null;
 
-    const avgBudgetNumeric = hasBackendAvg ? summaryData.averageBudget : clientAvgBudget;
+    const avgBudgetNumeric = hasBackendAvg
+      ? summaryData.averageBudget
+      : clientAvgBudget;
+
     const avgBudgetSubtitle =
       totalRequests === 0
         ? "No requests submitted yet"
-        : hasBackendAvg
-          ? "Average target price across all matching requests"
-          : totalMatchingRequests > requests.length
-            ? `Calculated from top ${requests.length} of ${totalMatchingRequests} requests`
-            : `Calculated from ${requests.length} fetched requests`;
+        : avgBudgetNumeric === null
+          ? "Budget information not available"
+          : hasBackendAvg
+            ? "Average target price across all matching requests"
+            : totalMatchingRequests > requests.length
+              ? `Calculated from top ${requests.length} of ${totalMatchingRequests} requests`
+              : `Calculated from ${budgets.length} requests with valid budgets`;
 
-    const topCuisine = topCuisineChartItems[0]?.label || "No data";
-    const topCuisineVotes = topCuisineChartItems[0]?.primaryValue || 0;
+    const topCuisine =
+      topCuisineChartItems[0]?.label || "No data";
+
+    const topCuisineVotes =
+      topCuisineChartItems[0]?.primaryValue || 0;
 
     return {
       totalRequests,
       totalRequestsSubtitle: "Unmet cravings submitted by students",
       totalVotes,
       totalVotesSubtitle: "Combined community demand upvotes",
-      avgBudgetDisplay: totalRequests === 0 ? "₹0" : `₹${avgBudgetNumeric}`,
+      avgBudgetDisplay:
+        avgBudgetNumeric === null
+          ? "—"
+          : `₹${avgBudgetNumeric}`,
       avgBudgetSubtitle,
       avgBudgetNumeric,
       topCuisine,
       topCuisineSubtitle:
-        totalRequests === 0 ? "No cuisine votes yet" : `${topCuisineVotes} votes recorded`,
-      topCuisineBadge: totalRequests > 0 && topCuisineChartItems[0] ? "#1 Demand" : undefined
+        totalRequests === 0
+          ? "No cuisine votes yet"
+          : `${topCuisineVotes} votes recorded`,
+      topCuisineBadge:
+        totalRequests > 0 && topCuisineChartItems[0]
+          ? "#1 Demand"
+          : undefined
     };
-  }, [isLoading, errorMessage, summaryData, requests, totalMatchingRequests, topCuisineChartItems]);
+  }, [
+    isLoading,
+    errorMessage,
+    summaryData,
+    requests,
+    totalMatchingRequests,
+    topCuisineChartItems
+  ]);
 
   return (
     <main className="dm-page">
       <header className="dm-hero">
         <div>
-          <span className="dm-eyebrow">DEVELOPER 3 · CAMPUS DEMAND INTELLIGENCE</span>
+          <span className="dm-eyebrow">
+            DEVELOPER 3 · CAMPUS DEMAND INTELLIGENCE
+          </span>
           <h1>Campus Cuisine Demand Dashboard</h1>
           <p className="dm-muted">
-            Aggregated student cuisine requests, voting momentum, and affordable budget bands for campus food insights.
+            Aggregated student cuisine requests, voting momentum, and
+            affordable budget bands for campus food insights.
           </p>
         </div>
 
@@ -328,12 +522,28 @@ export default function DemandDashboard() {
             </select>
           </label>
 
-          <button type="button" className="dm-btn" onClick={loadAnalytics} disabled={isLoading}>
+          <button
+            type="button"
+            className="dm-btn"
+            onClick={loadAnalytics}
+            disabled={isLoading}
+          >
             {isLoading ? "Refreshing..." : "Refresh Data"}
           </button>
 
-          <span className={`dm-source-pill ${isLoading ? "loading" : errorMessage ? "error" : "live"}`}>
-            {isLoading ? "Loading..." : errorMessage ? "API Error" : "Live Demand API"}
+          <span
+            className={`dm-source-pill ${isLoading
+                ? "loading"
+                : errorMessage
+                  ? "error"
+                  : "live"
+              }`}
+          >
+            {isLoading
+              ? "Loading..."
+              : errorMessage
+                ? "API Error"
+                : "Live Demand API"}
           </span>
         </div>
       </header>
@@ -341,31 +551,42 @@ export default function DemandDashboard() {
       {errorMessage && (
         <div className="dm-alert dm-alert-error" role="alert">
           <span>{errorMessage}</span>{" "}
-          <button type="button" className="dm-btn" onClick={loadAnalytics} disabled={isLoading}>
+          <button
+            type="button"
+            className="dm-btn"
+            onClick={loadAnalytics}
+            disabled={isLoading}
+          >
             Retry
           </button>
         </div>
       )}
 
-      <section className="dm-kpi-grid" aria-label="Campus demand summary">
+      <section
+        className="dm-kpi-grid"
+        aria-label="Campus demand summary"
+      >
         <DemandCard
           title="Total Cuisine Requests"
           value={kpis.totalRequests}
           subtitle={kpis.totalRequestsSubtitle}
           accent="navy"
         />
+
         <DemandCard
           title="Total Student Votes"
           value={kpis.totalVotes}
           subtitle={kpis.totalVotesSubtitle}
           accent="orange"
         />
+
         <DemandCard
           title="Avg Preferred Budget"
           value={kpis.avgBudgetDisplay}
           subtitle={kpis.avgBudgetSubtitle}
           accent="navy"
         />
+
         <DemandCard
           title="Top Requested Cuisine"
           value={kpis.topCuisine}
@@ -376,11 +597,14 @@ export default function DemandDashboard() {
       </section>
 
       {isLoading ? (
-        <p className="dm-muted">Loading campus demand analytics...</p>
+        <p className="dm-muted">
+          Loading campus demand analytics...
+        </p>
       ) : errorMessage ? (
         <section className="dm-card">
           <p className="dm-empty">
-            Demand analytics could not be loaded. Start the CampusBite backend and click Retry above.
+            Demand analytics could not be loaded. Start the
+            CampusBite backend and click Retry above.
           </p>
         </section>
       ) : (
@@ -407,7 +631,7 @@ export default function DemandDashboard() {
               subtitle="Student willingness-to-pay across price bands"
               items={budgetChartItems}
               variant="single-navy"
-              emptyMessage="No budget distribution data yet."
+              emptyMessage="No valid budget information has been submitted yet."
             />
 
             <CuisineChart
@@ -439,19 +663,26 @@ export default function DemandDashboard() {
             />
           </div>
 
-          <section className="dm-card" aria-labelledby="dm-table-heading">
+          <section
+            className="dm-card"
+            aria-labelledby="dm-table-heading"
+          >
             <div className="dm-card-header">
               <div>
-                <h2 id="dm-table-heading">Cuisine Requests &amp; Voting Leaderboard</h2>
+                <h2 id="dm-table-heading">
+                  Cuisine Requests &amp; Voting Leaderboard
+                </h2>
                 <p className="dm-muted">
-                  Live student requests sorted by demand signals ({requests.length} shown).
+                  Live student requests sorted by demand signals (
+                  {requests.length} shown).
                 </p>
               </div>
             </div>
 
             {requests.length === 0 ? (
               <p className="dm-empty">
-                No cuisine requests have been submitted for this filter yet.
+                No cuisine requests have been submitted for this
+                filter yet.
               </p>
             ) : (
               <div className="dm-table-wrap">
@@ -466,18 +697,34 @@ export default function DemandDashboard() {
                       <th>Status</th>
                     </tr>
                   </thead>
+
                   <tbody>
                     {requests.map((req, idx) => (
-                      <tr key={req._id || `${req.cuisine}-${req.dish}-${idx}`}>
-                        <td><strong>{req.cuisine}</strong></td>
+                      <tr
+                        key={
+                          req._id ||
+                          `${req.cuisine}-${req.dish}-${idx}`
+                        }
+                      >
+                        <td>
+                          <strong>{req.cuisine}</strong>
+                        </td>
                         <td>{req.dish || "—"}</td>
                         <td>{req.campus}</td>
-                        <td>₹{req.preferredBudget}</td>
                         <td>
-                          <span className="dm-votes-pill">{req.voteCount ?? 0}</span>
+                          {Number(req.preferredBudget) > 0
+                            ? `₹${req.preferredBudget}`
+                            : "—"}
                         </td>
                         <td>
-                          <span className="dm-status-tag">{req.status || "open"}</span>
+                          <span className="dm-votes-pill">
+                            {req.voteCount ?? 0}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="dm-status-tag">
+                            {req.status || "open"}
+                          </span>
                         </td>
                       </tr>
                     ))}
@@ -491,7 +738,10 @@ export default function DemandDashboard() {
             <h3>How Swiggy Can Use These Demand Signals</h3>
             <p>
               {kpis.totalRequests > 0
-                ? `CampusBite surfaces verified student requests, vote totals, and target meal budgets—helping Swiggy spot underserved cuisines (like ${kpis.topCuisine} around ₹${kpis.avgBudgetNumeric}) for future restaurant onboarding and campus-specific promos.`
+                ? `CampusBite surfaces student requests and vote totals, helping Swiggy identify underserved cuisines such as ${kpis.topCuisine} for potential restaurant partnerships and campus-specific promotions. ${kpis.avgBudgetNumeric !== null
+                  ? `The average reported target budget is around ₹${kpis.avgBudgetNumeric}.`
+                  : "Budget information is not yet available."
+                }`
                 : "CampusBite collects student cuisine requests and voting momentum to highlight underserved food categories and budget bands once campus requests are submitted."}
             </p>
           </aside>

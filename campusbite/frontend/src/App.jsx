@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getHealth } from "./services/api.js";
+import DemandDashboard from "./pages/DemandDashboard.jsx";
 
 const features = [
   ["Discover Food", "Browse campus food options and filter by cuisine or price."],
@@ -11,6 +12,21 @@ const features = [
 
 export default function App() {
   const [apiStatus, setApiStatus] = useState("Not checked");
+  const [showDemandDashboard, setShowDemandDashboard] = useState(
+    window.location.hash === "#demand-insights"
+  );
+
+  useEffect(() => {
+    function handleHashChange() {
+      setShowDemandDashboard(window.location.hash === "#demand-insights");
+    }
+
+    window.addEventListener("hashchange", handleHashChange);
+
+    return () => {
+      window.removeEventListener("hashchange", handleHashChange);
+    };
+  }, []);
 
   async function checkApi() {
     try {
@@ -21,13 +37,33 @@ export default function App() {
     }
   }
 
+  if (showDemandDashboard) {
+    return (
+      <main>
+        <nav className="navbar">
+          <a className="brand" href="#home">
+            Campus<span>Bite</span>
+          </a>
+          <div className="nav-links">
+            <a href="#home">Home</a>
+          </div>
+        </nav>
+
+        <DemandDashboard />
+      </main>
+    );
+  }
+
   return (
-    <main className="page-shell">
+    <main className="page-shell" id="home">
       <nav className="navbar">
-        <a className="brand" href="/">Campus<span>Bite</span></a>
+        <a className="brand" href="#home">
+          Campus<span>Bite</span>
+        </a>
         <div className="nav-links">
           <a href="#features">Features</a>
           <a href="#about">About</a>
+          <a href="#demand-insights">Demand Insights</a>
         </div>
       </nav>
 
@@ -40,7 +76,9 @@ export default function App() {
         </p>
         <div className="hero-actions">
           <a className="button primary" href="#features">Explore features</a>
-          <button className="button secondary" onClick={checkApi}>Check API connection</button>
+          <button className="button secondary" onClick={checkApi}>
+            Check API connection
+          </button>
         </div>
         <p className="status" role="status">Backend status: {apiStatus}</p>
       </section>
@@ -54,7 +92,16 @@ export default function App() {
               <span className="feature-number">0{index + 1}</span>
               <h3>{title}</h3>
               <p>{description}</p>
-              <span className="coming-soon">Starter UI · Feature in development</span>
+
+              {title === "Demand Insights" ? (
+                <a className="coming-soon" href="#demand-insights">
+                  Open Demand Dashboard →
+                </a>
+              ) : (
+                <span className="coming-soon">
+                  Starter UI · Feature in development
+                </span>
+              )}
             </article>
           ))}
         </div>
@@ -64,7 +111,10 @@ export default function App() {
         <h2>Built around real student needs.</h2>
         <p>Starting with campus research at SR University.</p>
       </section>
-      <footer>CampusBite · Student food discovery and demand intelligence</footer>
+
+      <footer>
+        CampusBite · Student food discovery and demand intelligence
+      </footer>
     </main>
   );
 }

@@ -49,8 +49,8 @@ export default function CuisineChart({
             {items.map((item, idx) => {
               const votes = Number(item.primaryValue ?? item.votes ?? 0);
               const requests = Number(item.secondaryValue ?? item.requests ?? 0);
-              const voteHeight = Math.max(6, Math.round((votes / maxPrimary) * 100));
-              const reqHeight = Math.max(6, Math.round((requests / maxPrimary) * 100));
+              const voteHeight = votes > 0 ? Math.max(6, Math.round((votes / maxPrimary) * 100)) : 0;
+              const reqHeight = requests > 0 ? Math.max(6, Math.round((requests / maxSecondary) * 100)) : 0;
 
               return (
                 <div key={`${item.label}-${idx}`} className="dm-trend-col">
