@@ -102,6 +102,18 @@
   border: 1px solid #FDE68A;
 }
 
+.dm-source-pill.error {
+  background: var(--cb-error-soft, #FEF2F2);
+  color: var(--cb-error, #DC2626);
+  border: 1px solid var(--cb-error-border, #FECACA);
+}
+
+.dm-source-pill.loading {
+  background: var(--cb-surface-muted, #F7F2E9);
+  color: var(--cb-text-muted, #52627A);
+  border: 1px solid var(--cb-border, #E8DFD1);
+}
+
 .dm-alert {
   padding: 11px 14px;
   border-radius: 10px;

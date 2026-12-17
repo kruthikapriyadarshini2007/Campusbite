@@ -1,5 +1,6 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 const AUTH_STORAGE_KEY = "campusbite_auth";
+const MAX_REQUEST_LIMIT = 50;
 
 /**
  * Retrieve stored session metadata (token and student profile) if present.
@@ -38,6 +39,13 @@ function buildQuery(params = {}) {
   return queryString ? `?${queryString}` : "";
 }
 
+function normalizeLimit(limit) {
+  if (limit === undefined || limit === null || limit === "") return undefined;
+  const parsed = Math.trunc(Number(limit));
+  if (!Number.isFinite(parsed) || parsed < 1) return undefined;
+  return Math.min(parsed, MAX_REQUEST_LIMIT);
+}
+
 /**
  * Shared HTTP request wrapper for CampusBite backend APIs.
  * Attaches Bearer token when available and preserves backend error payloads.
@@ -72,33 +80,6 @@ export async function apiRequest(path, options = {}) {
 
 export function getHealth() {
   return apiRequest("/health");
-}
-
-/* ---------- Food & Restaurant Discovery (Member 2) ---------- */
-
-export function getFoods(filters = {}) {
-  return apiRequest(`/food${buildQuery(filters)}`);
-}
-
-export function getRestaurants(filters = {}) {
-  return apiRequest(`/restaurants${buildQuery(filters)}`);
-}
-
-/* ---------- Timetable & Break Recommendations (Members 2 + 3) ---------- */
-
-export function getTimetable() {
-  return apiRequest("/timetable");
-}
-
-export function saveTimetable(entries) {
-  return apiRequest("/timetable", {
-    method: "PUT",
-    body: JSON.stringify({ entries })
-  });
-}
-
-export function getTimetableRecommendations(params = {}) {
-  return apiRequest(`/timetable/recommendations${buildQuery(params)}`);
 }
 
 /* ---------- GroupBite (Members 2 + 3) ---------- */
@@ -145,48 +126,35 @@ export function getGroupSuggestions(groupId) {
 
 /* ---------- CampusCravings & Demand Intelligence (Member 4) ---------- */
 
-export function getCuisineRequests(campus) {
-  return apiRequest(`/cuisines${buildQuery({ campus })}`);
+export function getCuisineRequests(campus, options = {}) {
+  const { limit, ...rest } = options || {};
+  return apiRequest(
+    `/cuisines${buildQuery({ ...rest, campus, limit: normalizeLimit(limit) })}`
+  );
 }
 
 export function createCuisineRequest(payload) {
-  return apiRequest("/cuisines", {
+  return apiRequest("/cuisines/request", {
     method: "POST",
     body: JSON.stringify(payload)
   });
 }
 
-export function voteForCuisineRequest(requestId, studentId) {
+export function voteForCuisineRequest(requestId) {
   return apiRequest(`/cuisines/${requestId}/vote`, {
-    method: "POST",
-    body: JSON.stringify({ studentId })
+    method: "POST"
   });
 }
 
-export function getDemandAnalytics(campus) {
-  return apiRequest(`/cuisines/analytics/summary${buildQuery({ campus })}`);
+export function removeVoteForCuisineRequest(requestId) {
+  return apiRequest(`/cuisines/${requestId}/vote`, {
+    method: "DELETE"
+  });
 }
 
-export async function getCampusDemandInsights(campus) {
-  const query = buildQuery({ campus });
-  try {
-    return await apiRequest(`/cuisines/demand${query}`);
-  } catch (error) {
-    if (error.status === 404) {
-      return apiRequest(`/cuisines/analytics/summary${query}`);
-    }
-    throw error;
-  }
-}
-
-export async function getTopDemandCuisines(campus) {
-  const query = buildQuery({ campus });
-  try {
-    return await apiRequest(`/cuisines/top${query}`);
-  } catch (error) {
-    if (error.status === 404) {
-      return apiRequest(`/cuisines/analytics/summary${query}`);
-    }
-    throw error;
-  }
+export function getDemandAnalytics(campus, options = {}) {
+  const { limit } = options || {};
+  return apiRequest(
+    `/demand/analytics${buildQuery({ campus, limit: normalizeLimit(limit) })}`
+  );
 }

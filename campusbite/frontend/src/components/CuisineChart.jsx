@@ -46,14 +46,14 @@ export default function CuisineChart({
       {variant === "trend" ? (
         <div className="dm-trend-chart" role="img" aria-label={title}>
           <div className="dm-trend-columns">
-            {items.map((item) => {
+            {items.map((item, idx) => {
               const votes = Number(item.primaryValue ?? item.votes ?? 0);
               const requests = Number(item.secondaryValue ?? item.requests ?? 0);
               const voteHeight = Math.max(6, Math.round((votes / maxPrimary) * 100));
               const reqHeight = Math.max(6, Math.round((requests / maxPrimary) * 100));
 
               return (
-                <div key={item.label} className="dm-trend-col">
+                <div key={`${item.label}-${idx}`} className="dm-trend-col">
                   <div className="dm-trend-bars">
                     <div
                       className="dm-trend-bar dm-trend-bar-navy"
@@ -75,14 +75,14 @@ export default function CuisineChart({
         </div>
       ) : (
         <ul className="dm-bar-list">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const primary = Number(item.primaryValue ?? item.votes ?? item.count ?? 0);
             const secondary = Number(item.secondaryValue ?? item.requests ?? 0);
             const primaryPct = Math.round((primary / maxPrimary) * 100);
             const secondaryPct = Math.round((secondary / maxSecondary) * 100);
 
             return (
-              <li key={item.label} className="dm-bar-row">
+              <li key={`${item.label}-${idx}`} className="dm-bar-row">
                 <div className="dm-bar-label-row">
                   <strong>{item.label}</strong>
                   <span className="dm-muted dm-small">
