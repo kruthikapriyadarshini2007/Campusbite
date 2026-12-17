@@ -54,7 +54,7 @@ const FEATURES = [
     title: "GroupBite",
     description:
       "Coordinate hostel and friend-group meals around shared budgets, dietary preferences, and class break timings.",
-    to: "/group-bite",
+    to: "/groupbite",
     linkLabel: "Explore GroupBite",
     icon: (
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

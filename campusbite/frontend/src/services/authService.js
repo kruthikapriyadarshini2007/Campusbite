@@ -4,6 +4,7 @@ import {
   getStoredSession,
   saveStoredSession
 } from "./api.js";
+import { clearLocalPreviewProfile } from "./profileService.js";
 
 /**
  * Register a new student account via Developer 2's /api/auth/signup endpoint.
@@ -55,6 +56,7 @@ export async function loginStudent({ email, password }) {
  */
 export function logoutStudent() {
   clearStoredSession();
+  clearLocalPreviewProfile();
   window.dispatchEvent(new Event("campusbite-auth-change"));
 }
 

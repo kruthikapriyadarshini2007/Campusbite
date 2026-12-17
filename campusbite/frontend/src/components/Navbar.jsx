@@ -5,7 +5,7 @@ import { getCurrentSession, logoutStudent } from "../services/authService.js";
 const NAV_ITEMS = [
   { label: "Discover", to: "/discover" },
   { label: "CampusCravings", to: "/campus-cravings" },
-  { label: "GroupBite", to: "/group-bite" },
+  { label: "GroupBite", to: "/groupbite" },
   { label: "Demand Insights", to: "/demand-insights" }
 ];
 

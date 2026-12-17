@@ -38,7 +38,7 @@ export default function Footer() {
             <h4>Campus Community</h4>
             <ul className="cb-footer-links">
               <li><Link to="/campus-cravings">CampusCravings</Link></li>
-              <li><Link to="/group-bite">GroupBite</Link></li>
+              <li><Link to="/groupbite">GroupBite</Link></li>
               <li><Link to="/demand-insights">Demand Insights</Link></li>
               <li><Link to="/signup">Join CampusBite</Link></li>
             </ul>

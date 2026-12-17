@@ -10,20 +10,12 @@ import {
   getTimetableRecommendations
 } from "../services/foodService.js";
 import { CUISINE_OPTIONS, getStudentProfile } from "../services/profileService.js";
-
-function matchesDietaryPreference(food, dietaryPreference) {
-  if (!dietaryPreference || dietaryPreference === "no-preference") return true;
-  if (dietaryPreference === "vegetarian") {
-    return food.dietaryType === "vegetarian" || food.dietaryType === "vegan";
-  }
-  if (dietaryPreference === "vegan") {
-    return food.dietaryType === "vegan";
-  }
-  if (dietaryPreference === "non-vegetarian") {
-    return true;
-  }
-  return true;
-}
+import {
+  filterFoods,
+  filterRestaurants,
+  getRestaurantName,
+  matchesDietFilter
+} from "../utils/foodFilters.js";
 
 export default function StudentDashboard() {
   const navigate = useNavigate();
@@ -99,55 +91,53 @@ export default function StudentDashboard() {
   const usualBudget = Number(profile?.usualBudget ?? 150);
   const preferredCuisines = profile?.preferredCuisines || [];
   const dietaryPreference = profile?.dietaryPreference || "no-preference";
+  const effectiveDietFilter =
+    dietaryPreference === "no-preference" ? "all" : dietaryPreference;
 
-  const filteredFoods = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return foods.filter((food) => {
-      const restaurantName =
-        (typeof food.restaurant === "object" ? food.restaurant?.name : food.restaurant) ||
-        food.restaurantName ||
-        "";
-      const matchesSearch =
-        !query ||
-        food.name.toLowerCase().includes(query) ||
-        food.cuisine.toLowerCase().includes(query) ||
-        restaurantName.toLowerCase().includes(query);
+  const filteredFoods = useMemo(
+    () =>
+      filterFoods(foods, {
+        searchQuery,
+        cuisine: activeCuisine,
+        dietFilter: effectiveDietFilter
+      }),
+    [foods, searchQuery, activeCuisine, effectiveDietFilter]
+  );
 
-      const matchesCuisine = activeCuisine === "All" || food.cuisine === activeCuisine;
-      return matchesSearch && matchesCuisine;
-    });
-  }, [foods, searchQuery, activeCuisine]);
+  const filteredRestaurants = useMemo(
+    () =>
+      filterRestaurants(restaurants, foods, {
+        searchQuery,
+        cuisine: activeCuisine,
+        dietFilter: effectiveDietFilter
+      }),
+    [restaurants, foods, searchQuery, activeCuisine, effectiveDietFilter]
+  );
 
   const budgetFoods = useMemo(
     () =>
       filteredFoods.filter(
         (food) =>
           food.isAvailable !== false &&
-          Number(food.price) <= usualBudget &&
-          matchesDietaryPreference(food, dietaryPreference)
+          Number(food.price) <= usualBudget
       ),
-    [filteredFoods, usualBudget, dietaryPreference]
+    [filteredFoods, usualBudget]
   );
 
   const recommendedFoods = useMemo(() => {
     const preferredSet = new Set(preferredCuisines);
-    const matches = filteredFoods.filter((food) => {
-      const cuisineMatch = preferredSet.size === 0 || preferredSet.has(food.cuisine);
-      return (
-        food.isAvailable !== false &&
-        Number(food.price) <= usualBudget &&
-        matchesDietaryPreference(food, dietaryPreference) &&
-        cuisineMatch
-      );
-    });
+    const matches = budgetFoods.filter((food) =>
+      preferredSet.size === 0 ? true : preferredSet.has(food.cuisine)
+    );
 
     if (matches.length > 0) return matches.slice(0, 4);
     return budgetFoods.slice(0, 4);
-  }, [filteredFoods, preferredCuisines, usualBudget, dietaryPreference, budgetFoods]);
+  }, [preferredCuisines, budgetFoods]);
 
   const popularFoods = useMemo(
     () =>
       [...filteredFoods]
+        .filter((food) => food.isAvailable !== false)
         .sort((a, b) => (b.rating || 0) - (a.rating || 0))
         .slice(0, 4),
     [filteredFoods]
@@ -168,21 +158,16 @@ export default function StudentDashboard() {
 
   const breakSuggestions = useMemo(() => {
     const breakMinutes = activeBreak?.durationMinutes || 40;
-    return filteredFoods
+    return budgetFoods
       .filter((food) => {
         const withinTime =
           typeof food.prepTimeMinutes === "number"
             ? food.prepTimeMinutes + 10 <= breakMinutes
             : true;
-        return (
-          food.isAvailable !== false &&
-          Number(food.price) <= usualBudget &&
-          matchesDietaryPreference(food, dietaryPreference) &&
-          withinTime
-        );
+        return withinTime && matchesDietFilter(food.dietaryType, effectiveDietFilter);
       })
       .slice(0, 3);
-  }, [filteredFoods, activeBreak, usualBudget, dietaryPreference]);
+  }, [budgetFoods, activeBreak, effectiveDietFilter]);
 
   function handleSearchSubmit(event) {
     event.preventDefault();
@@ -251,7 +236,7 @@ export default function StudentDashboard() {
             <Link to="/discover" className="cb-quick-pill">Food Discovery</Link>
             <Link to="/budget-finder" className="cb-quick-pill">Budget Finder</Link>
             <Link to="/campus-cravings" className="cb-quick-pill">CampusCravings</Link>
-            <Link to="/group-bite" className="cb-quick-pill">GroupBite</Link>
+            <Link to="/groupbite" className="cb-quick-pill">GroupBite</Link>
             <Link to="/demand-insights" className="cb-quick-pill">Demand Insights</Link>
           </div>
         </div>
@@ -444,25 +429,49 @@ export default function StudentDashboard() {
             </Link>
           </div>
 
-          <div className="cb-cards-grid-4" style={{ marginBottom: "22px" }}>
-            {popularFoods.map((food) => (
-              <FoodCard
-                key={food._id}
-                food={food}
-                onViewDetails={(item) => setDetailModal({ item, type: "food" })}
-              />
-            ))}
-          </div>
+          {popularFoods.length > 0 ? (
+            <div className="cb-cards-grid-4" style={{ marginBottom: "22px" }}>
+              {popularFoods.map((food) => (
+                <FoodCard
+                  key={food._id}
+                  food={food}
+                  onViewDetails={(item) => setDetailModal({ item, type: "food" })}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="cb-empty-inline" style={{ marginBottom: "22px" }}>
+              No popular dishes match your current cuisine, search, or{" "}
+              {dietaryPreference.replace("-", " ")} filter.{" "}
+              <Link to="/campus-cravings">Request it on CampusCravings →</Link>
+            </div>
+          )}
 
-          <div className="cb-cards-grid-4">
-            {restaurants.map((restaurant) => (
-              <RestaurantCard
-                key={restaurant._id}
-                restaurant={restaurant}
-                onViewRestaurant={(item) => setDetailModal({ item, type: "restaurant" })}
-              />
-            ))}
-          </div>
+          {filteredRestaurants.length > 0 ? (
+            <div className="cb-cards-grid-4">
+              {filteredRestaurants.map((restaurant) => (
+                <RestaurantCard
+                  key={restaurant._id}
+                  restaurant={restaurant}
+                  onViewRestaurant={(item) => setDetailModal({ item, type: "restaurant" })}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="cb-empty-inline">
+              No campus restaurants match your current search, cuisine, and dietary filter.{" "}
+              <button
+                type="button"
+                className="cb-link-btn"
+                onClick={() => {
+                  setActiveCuisine("All");
+                  setSearchQuery("");
+                }}
+              >
+                Reset search &amp; cuisine
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Section 6: Discover What Your Campus Wants */}
@@ -498,7 +507,7 @@ export default function StudentDashboard() {
               <Link to="/campus-cravings" className="cb-btn cb-btn-primary">
                 Open CampusCravings
               </Link>
-              <Link to="/group-bite" className="cb-btn cb-btn-ghost">
+              <Link to="/groupbite" className="cb-btn cb-btn-ghost">
                 Plan a GroupBite Meal
               </Link>
               <Link to="/demand-insights" className="cb-btn cb-btn-ghost">
@@ -514,12 +523,9 @@ export default function StudentDashboard() {
         type={detailModal.type}
         relatedFoods={
           detailModal.type === "restaurant" && detailModal.item
-            ? foods.filter((food) => {
+            ? filteredFoods.filter((food) => {
                 const restId = typeof food.restaurant === "object" ? food.restaurant?._id : null;
-                const restName =
-                  (typeof food.restaurant === "object" ? food.restaurant?.name : food.restaurant) ||
-                  food.restaurantName ||
-                  "";
+                const restName = getRestaurantName(food);
                 return (
                   (detailModal.item._id && restId === detailModal.item._id) ||
                   restName.toLowerCase() === detailModal.item.name.toLowerCase()

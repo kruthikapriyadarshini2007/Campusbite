@@ -1,3 +1,10 @@
+export const DIET_FILTER_OPTIONS = [
+  { value: "all", label: "All Diets" },
+  { value: "vegetarian", label: "Veg" },
+  { value: "non-vegetarian", label: "Non-Veg" },
+  { value: "vegan", label: "Vegan" }
+];
+
 export function normalizeText(value) {
   return String(value ?? "").trim().toLowerCase();
 }
@@ -29,6 +36,35 @@ export function getRestaurantName(food) {
 }
 
 /**
+ * Parse a budget cap input cleanly:
+ * - empty -> null (no cap)
+ * - valid non-negative number -> number
+ * - negative or non-finite -> NaN (invalid)
+ */
+export function parseValidBudgetCap(value) {
+  if (value === "" || value === null || value === undefined) {
+    return null;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) {
+    return Number.NaN;
+  }
+  return num;
+}
+
+/**
+ * Map any numeric budget amount (including custom values like 120) to its tier ID.
+ */
+export function getBudgetTierId(amount) {
+  const num = Number(amount);
+  if (!Number.isFinite(num) || num < 0) return null;
+  if (num <= 100) return "under-100";
+  if (num <= 150) return "100-150";
+  if (num <= 200) return "150-200";
+  return "above-200";
+}
+
+/**
  * Strict dietary matching:
  * - "all": matches everything
  * - "vegetarian" (Veg): matches vegetarian and vegan dishes only (excludes non-vegetarian)
@@ -36,7 +72,7 @@ export function getRestaurantName(food) {
  * - "vegan" (Vegan): matches vegan dishes only
  */
 export function matchesDietFilter(itemDietaryType, dietFilter) {
-  if (!dietFilter || normalizeText(dietFilter) === "all") {
+  if (!dietFilter || normalizeText(dietFilter) === "all" || normalizeText(dietFilter) === "no-preference") {
     return true;
   }
 
@@ -62,8 +98,8 @@ export function matchesDietFilter(itemDietaryType, dietFilter) {
 export function filterFoods(foods, { searchQuery = "", cuisine = "All", dietFilter = "all", maxPrice = "" } = {}) {
   const q = normalizeText(searchQuery);
   const targetCuisine = normalizeText(cuisine);
-  const hasBudgetCap = maxPrice !== "" && maxPrice !== null && maxPrice !== undefined;
-  const budgetCap = hasBudgetCap ? Number(maxPrice) : null;
+  const budgetCap = parseValidBudgetCap(maxPrice);
+  const hasValidBudget = budgetCap !== null && !Number.isNaN(budgetCap);
 
   return foods.filter((food) => {
     const restName = normalizeText(getRestaurantName(food));
@@ -78,10 +114,7 @@ export function filterFoods(foods, { searchQuery = "", cuisine = "All", dietFilt
 
     const matchesDiet = matchesDietFilter(food.dietaryType, dietFilter);
 
-    const matchesPrice =
-      !hasBudgetCap ||
-      !Number.isFinite(budgetCap) ||
-      Number(food.price) <= budgetCap;
+    const matchesPrice = !hasValidBudget || Number(food.price) <= budgetCap;
 
     return matchesQuery && matchesCuisine && matchesDiet && matchesPrice;
   });
@@ -98,9 +131,10 @@ export function filterRestaurants(
 ) {
   const q = normalizeText(searchQuery);
   const targetCuisine = normalizeText(cuisine);
-  const hasBudgetCap = maxPrice !== "" && maxPrice !== null && maxPrice !== undefined;
-  const budgetCap = hasBudgetCap ? Number(maxPrice) : null;
-  const hasDietFilter = Boolean(dietFilter && normalizeText(dietFilter) !== "all");
+  const budgetCap = parseValidBudgetCap(maxPrice);
+  const hasValidBudget = budgetCap !== null && !Number.isNaN(budgetCap);
+  const normalizedDiet = normalizeText(dietFilter);
+  const hasDietFilter = Boolean(dietFilter && normalizedDiet !== "all" && normalizedDiet !== "no-preference");
 
   return restaurants.filter((restaurant) => {
     const cuisines = Array.isArray(restaurant.cuisines)
@@ -134,10 +168,7 @@ export function filterRestaurants(
         const dishMatchesCuisine =
           !cuisine || targetCuisine === "all" || normalizeText(dish.cuisine) === targetCuisine;
         const dishMatchesDiet = matchesDietFilter(dish.dietaryType, dietFilter);
-        const dishMatchesPrice =
-          !hasBudgetCap ||
-          !Number.isFinite(budgetCap) ||
-          Number(dish.price) <= budgetCap;
+        const dishMatchesPrice = !hasValidBudget || Number(dish.price) <= budgetCap;
 
         return dishMatchesCuisine && dishMatchesDiet && dishMatchesPrice;
       });

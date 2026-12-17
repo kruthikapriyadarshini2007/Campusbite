@@ -39,6 +39,10 @@ function saveLocalPreviewProfile(profile) {
   localStorage.setItem(LOCAL_PROFILE_KEY, JSON.stringify(profile));
 }
 
+export function clearLocalPreviewProfile() {
+  localStorage.removeItem(LOCAL_PROFILE_KEY);
+}
+
 export function buildFallbackProfile() {
   const session = getStoredSession();
   const localOverrides = readLocalPreviewProfile() || {};
@@ -48,7 +52,7 @@ export function buildFallbackProfile() {
     name: student.name || localOverrides.name || "Campus Student",
     email: student.email || localOverrides.email || "student@sru.edu.in",
     college: student.college || localOverrides.college || "SR University",
-    campus: student.campus || localOverrides.campus || "SR University Campus",
+    campus: student.campus || localOverrides.campus || "SR University",
     preferredCuisines:
       localOverrides.preferredCuisines ||
       student.preferredCuisines ||

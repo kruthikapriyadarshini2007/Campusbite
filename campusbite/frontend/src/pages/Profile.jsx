@@ -7,13 +7,12 @@ import {
   getStudentProfile,
   updateStudentProfile
 } from "../services/profileService.js";
+import { getBudgetTierId } from "../utils/foodFilters.js";
 
 function getBudgetOptionLabel(budgetAmount) {
-  const num = Number(budgetAmount);
-  if (num <= 100) return "Under ₹100";
-  if (num <= 150) return "₹100–₹150";
-  if (num <= 200) return "₹150–₹200";
-  return "Above ₹200";
+  const tierId = getBudgetTierId(budgetAmount);
+  const match = BUDGET_OPTIONS.find((option) => option.id === tierId);
+  return match ? match.label : "₹100–₹150";
 }
 
 export default function Profile() {
@@ -154,7 +153,10 @@ export default function Profile() {
               </div>
               <div>
                 <dt>Selected Budget Tier</dt>
-                <dd>{getBudgetOptionLabel(usualBudget)}</dd>
+                <dd>
+                  {getBudgetOptionLabel(usualBudget)}
+                  {![100, 150, 200, 300].includes(Number(usualBudget)) && ` (₹${usualBudget})`}
+                </dd>
               </div>
             </dl>
 
@@ -255,7 +257,7 @@ export default function Profile() {
               </div>
               <div className="cb-budget-grid">
                 {BUDGET_OPTIONS.map((option) => {
-                  const isSelected = Number(usualBudget) === option.maxBudget;
+                  const isSelected = getBudgetTierId(usualBudget) === option.id;
                   return (
                     <button
                       key={option.id}

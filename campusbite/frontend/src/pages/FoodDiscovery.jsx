@@ -11,17 +11,12 @@ import {
 } from "../services/foodService.js";
 import { CUISINE_OPTIONS } from "../services/profileService.js";
 import {
+  DIET_FILTER_OPTIONS,
   filterFoods,
   filterRestaurants,
-  getRestaurantName
+  getRestaurantName,
+  parseValidBudgetCap
 } from "../utils/foodFilters.js";
-
-const DIET_FILTERS = [
-  { value: "all", label: "All Diets" },
-  { value: "vegetarian", label: "Veg" },
-  { value: "non-vegetarian", label: "Non-Veg" },
-  { value: "vegan", label: "Vegan" }
-];
 
 const VIEW_TABS = [
   { value: "all", label: "All Results" },
@@ -30,7 +25,7 @@ const VIEW_TABS = [
 ];
 
 export default function FoodDiscovery() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") || "");
   const [selectedCuisine, setSelectedCuisine] = useState(() => {
     const param = searchParams.get("cuisine");
@@ -39,6 +34,15 @@ export default function FoodDiscovery() {
   const [dietFilter, setDietFilter] = useState("all");
   const [maxPrice, setMaxPrice] = useState("");
   const [viewMode, setViewMode] = useState("all");
+
+  useEffect(() => {
+    const urlQuery = searchParams.get("q") || "";
+    const urlCuisine = searchParams.get("cuisine");
+    setSearchQuery(urlQuery);
+    setSelectedCuisine(
+      urlCuisine && CUISINE_OPTIONS.includes(urlCuisine) ? urlCuisine : "All"
+    );
+  }, [searchParams]);
 
   const [foods, setFoods] = useState([]);
   const [restaurants, setRestaurants] = useState([]);
@@ -94,6 +98,8 @@ export default function FoodDiscovery() {
     [restaurants, foods, searchQuery, selectedCuisine, dietFilter, maxPrice]
   );
 
+  const isBudgetInvalid = Number.isNaN(parseValidBudgetCap(maxPrice));
+
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     selectedCuisine !== "All" ||
@@ -105,6 +111,9 @@ export default function FoodDiscovery() {
     setSelectedCuisine("All");
     setDietFilter("all");
     setMaxPrice("");
+    if (searchParams.toString()) {
+      setSearchParams({}, { replace: true });
+    }
   }
 
   const relatedRestaurantFoods = useMemo(() => {
@@ -217,7 +226,7 @@ export default function FoodDiscovery() {
             <div className="cb-filter-group">
               <span className="cb-label">Dietary Preference</span>
               <div className="cb-choice-grid">
-                {DIET_FILTERS.map((diet) => {
+                {DIET_FILTER_OPTIONS.map((diet) => {
                   const isSelected = dietFilter === diet.value;
                   return (
                     <button
@@ -239,8 +248,14 @@ export default function FoodDiscovery() {
 
           <div className="cb-filter-footer">
             <span className="cb-results-count">
-              Showing <strong>{showFoods ? filteredFoods.length : 0}</strong> dishes and{" "}
-              <strong>{showRestaurants ? filteredRestaurants.length : 0}</strong> restaurants
+              {isBudgetInvalid ? (
+                "Enter a valid non-negative budget to filter by price"
+              ) : (
+                <>
+                  Showing <strong>{showFoods ? filteredFoods.length : 0}</strong> dishes and{" "}
+                  <strong>{showRestaurants ? filteredRestaurants.length : 0}</strong> restaurants
+                </>
+              )}
             </span>
             {hasActiveFilters && (
               <button

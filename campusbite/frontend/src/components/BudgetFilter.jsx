@@ -1,3 +1,5 @@
+import { parseValidBudgetCap } from "../utils/foodFilters.js";
+
 const DEFAULT_PRESETS = [
   { label: "Any Price", value: "" },
   { label: "Under ₹100", value: "100" },
@@ -6,12 +8,36 @@ const DEFAULT_PRESETS = [
   { label: "Under ₹250", value: "250" }
 ];
 
+const BLOCKED_NUMBER_KEYS = new Set(["-", "+", "e", "E"]);
+
 export default function BudgetFilter({
   maxPrice,
   onMaxPriceChange,
   presets = DEFAULT_PRESETS,
   label = "Maximum Budget (₹)"
 }) {
+  const parsedCap = parseValidBudgetCap(maxPrice);
+  const isInvalid = Number.isNaN(parsedCap);
+  const hasCustomValidValue =
+    parsedCap !== null &&
+    !isInvalid &&
+    !presets.some((preset) => preset.value !== "" && Number(preset.value) === parsedCap);
+
+  function handleKeyDown(event) {
+    if (BLOCKED_NUMBER_KEYS.has(event.key)) {
+      event.preventDefault();
+    }
+  }
+
+  function handleInputChange(event) {
+    const raw = event.target.value;
+    if (raw === "") {
+      onMaxPriceChange("");
+      return;
+    }
+    onMaxPriceChange(raw);
+  }
+
   return (
     <div className="cb-budget-filter">
       <div className="cb-budget-filter-top">
@@ -25,10 +51,14 @@ export default function BudgetFilter({
             type="number"
             min="0"
             step="10"
-            className="cb-input cb-budget-number-input"
+            inputMode="numeric"
+            className={`cb-input cb-budget-number-input${isInvalid ? " is-invalid" : ""}`}
             placeholder="e.g. 150"
             value={maxPrice}
-            onChange={(event) => onMaxPriceChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+            onChange={handleInputChange}
+            aria-invalid={isInvalid}
+            aria-describedby={isInvalid ? "cb-budget-error-msg" : undefined}
           />
           {maxPrice !== "" && (
             <button
@@ -42,9 +72,19 @@ export default function BudgetFilter({
         </div>
       </div>
 
+      {isInvalid && (
+        <span id="cb-budget-error-msg" className="cb-field-error" role="alert">
+          Budget cannot be negative or invalid. Please enter ₹0 or more.
+        </span>
+      )}
+
       <div className="cb-choice-grid" role="group" aria-label="Quick budget presets">
         {presets.map((preset) => {
-          const isSelected = String(maxPrice) === String(preset.value);
+          const isSelected =
+            preset.value === ""
+              ? maxPrice === ""
+              : parsedCap !== null && !isInvalid && Number(preset.value) === parsedCap;
+
           return (
             <button
               key={preset.label}
@@ -57,6 +97,12 @@ export default function BudgetFilter({
             </button>
           );
         })}
+
+        {hasCustomValidValue && (
+          <span className="cb-choice-pill selected" aria-live="polite">
+            Custom: Up to ₹{parsedCap}
+          </span>
+        )}
       </div>
     </div>
   );

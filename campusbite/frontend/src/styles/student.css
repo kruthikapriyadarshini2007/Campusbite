@@ -2154,3 +2154,9 @@
     padding: 18px 16px;
   }
 }
+
+.cb-choice-pill.tier-match {
+  border-color: var(--cb-orange);
+  background-color: var(--cb-orange-soft);
+  color: #b85c0b;
+}
