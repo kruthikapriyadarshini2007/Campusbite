@@ -1,84 +1,13 @@
-import { Route, Routes } from "react-router-dom";
 import Footer from "./components/Footer.jsx";
 import Navbar from "./components/Navbar.jsx";
-import BudgetFinder from "./pages/BudgetFinder.jsx";
-import FoodDiscovery from "./pages/FoodDiscovery.jsx";
-import HomePage from "./pages/HomePage.jsx";
-import Login from "./pages/Login.jsx";
-import ModulePlaceholder from "./pages/ModulePlaceholder.jsx";
-import Profile from "./pages/Profile.jsx";
-import Signup from "./pages/Signup.jsx";
-import StudentDashboard from "./pages/StudentDashboard.jsx";
+import AppRoutes from "./routes/AppRoutes.jsx";
 
 export default function App() {
   return (
     <div className="cb-app-shell">
       <Navbar />
       <main className="cb-main">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
-
-          {/* Phase 2 Student Frontend Modules */}
-          <Route path="/dashboard" element={<StudentDashboard />} />
-          <Route path="/profile" element={<Profile />} />
-
-          {/* Phase 3 Student Frontend Modules */}
-          <Route path="/discover" element={<FoodDiscovery />} />
-          <Route path="/budget-finder" element={<BudgetFinder />} />
-
-          {/* Teammate-Owned Modules (Placeholder routes until integrated) */}
-          <Route
-            path="/campus-cravings"
-            element={
-              <ModulePlaceholder
-                badge="Team Module Placeholder"
-                title="CampusCravings"
-                description="Submit missing cuisine requests and upvote what your campus wants to eat. This module is coordinated with the CampusCravings backend/UI owner."
-                primaryAction={{ label: "Back to Home", to: "/" }}
-                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
-              />
-            }
-          />
-          <Route
-            path="/group-bite"
-            element={
-              <ModulePlaceholder
-                badge="Team Module Placeholder"
-                title="GroupBite"
-                description="Coordinate group meals with friends based on shared budgets and lecture breaks. This module is owned by Developer 3."
-                primaryAction={{ label: "Back to Home", to: "/" }}
-                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
-              />
-            }
-          />
-          <Route
-            path="/demand-insights"
-            element={
-              <ModulePlaceholder
-                badge="Team Module Placeholder"
-                title="Campus Food Demand Insights"
-                description="Aggregated campus craving analytics and restaurant opportunity signals. This module is coordinated with Developers 3 and 4."
-                primaryAction={{ label: "Back to Home", to: "/" }}
-                secondaryAction={{ label: "Join CampusBite", to: "/signup" }}
-              />
-            }
-          />
-
-          <Route
-            path="*"
-            element={
-              <ModulePlaceholder
-                badge="404 · Not Found"
-                title="We couldn't find that page"
-                description="The page you requested does not exist on CampusBite. Head back to the landing page to continue exploring."
-                primaryAction={{ label: "Go to Home", to: "/" }}
-                secondaryAction={{ label: "Student Login", to: "/login" }}
-              />
-            }
-          />
-        </Routes>
+        <AppRoutes />
       </main>
       <Footer />
     </div>
