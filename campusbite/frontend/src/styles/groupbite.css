@@ -67,6 +67,25 @@
   border: 1px solid #FDE68A;
 }
 
+.gb-source-pill.error {
+  background: var(--cb-error-soft, #FEF2F2);
+  color: var(--cb-error, #DC2626);
+  border: 1px solid var(--cb-error-border, #FECACA);
+}
+
+.gb-source-pill.loading {
+  background: var(--cb-surface-muted, #F7F2E9);
+  color: var(--cb-text-muted, #52627A);
+  border: 1px solid var(--cb-border, #E8DFD1);
+}
+
+.gb-auth-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
 .gb-stack {
   display: flex;
   flex-direction: column;

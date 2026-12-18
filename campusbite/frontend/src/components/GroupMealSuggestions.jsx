@@ -32,13 +32,27 @@ export default function GroupMealSuggestions({
       </div>
 
       {errorMessage && (
-        <div className="gb-alert gb-alert-warn" role="status">
-          {errorMessage}
+        <div className="gb-alert gb-alert-error" role="alert">
+          <span>{errorMessage}</span>{" "}
+          {onRefresh && (
+            <button
+              type="button"
+              className="gb-btn gb-btn-secondary"
+              onClick={onRefresh}
+              disabled={isLoading}
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
       {isLoading ? (
         <p className="gb-muted">Finding group-friendly meals and restaurant combos...</p>
+      ) : errorMessage ? (
+        <p className="gb-muted">
+          Could not load group meal suggestions. Click Retry above to try again.
+        </p>
       ) : (
         <div className="gb-suggestions-layout">
           <div>
@@ -96,6 +110,9 @@ export default function GroupMealSuggestions({
               <ul className="gb-dish-list">
                 {sharedSuggestions.map((entry, idx) => {
                   const food = entry.food || entry;
+                  const matchedCount = Number(
+                    entry.matchedMemberCuisineCount ?? entry.matchedMembers ?? 0
+                  );
                   return (
                     <li key={food._id || `${food.name}-${idx}`} className="gb-dish-item">
                       <div className="gb-dish-top">
@@ -108,11 +125,17 @@ export default function GroupMealSuggestions({
                         <span>{food.restaurant?.name || "Campus Kitchen"}</span>
                         <span>•</span>
                         <span>{food.dietaryType}</span>
-                        {entry.matchedMembers > 0 && (
+                        {entry.estimatedGroupCost !== undefined && (
+                          <>
+                            <span>•</span>
+                            <span>Group est: ₹{entry.estimatedGroupCost}</span>
+                          </>
+                        )}
+                        {matchedCount > 0 && (
                           <>
                             <span>•</span>
                             <span className="gb-match-tag">
-                              Matches {entry.matchedMembers} preference{entry.matchedMembers > 1 ? "s" : ""}
+                              Matches {matchedCount} preference{matchedCount > 1 ? "s" : ""}
                             </span>
                           </>
                         )}
