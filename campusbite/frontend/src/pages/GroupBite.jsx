@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import GroupBudget from "../components/GroupBudget.jsx";
 import GroupMealSuggestions from "../components/GroupMealSuggestions.jsx";
 import GroupMemberCard from "../components/GroupMemberCard.jsx";
@@ -31,6 +31,7 @@ export default function GroupBite() {
   const [groupsError, setGroupsError] = useState("");
   const [suggestionsError, setSuggestionsError] = useState("");
   const [copiedCode, setCopiedCode] = useState("");
+  const suggestionsRequestIdRef = useRef(0);
 
   const [createForm, setCreateForm] = useState({
     name: "",
@@ -63,9 +64,12 @@ export default function GroupBite() {
   }, [selectedGroup, currentStudentId]);
 
   const loadSuggestionsForGroup = useCallback(async (group) => {
+    const requestId = ++suggestionsRequestIdRef.current;
+
     if (!group || !isAuthenticated) {
       setSuggestionsData(null);
       setSuggestionsError("");
+      setIsLoadingSuggestions(false);
       return;
     }
 
@@ -73,12 +77,16 @@ export default function GroupBite() {
     setSuggestionsError("");
     try {
       const data = await getGroupSuggestions(group._id);
+      if (requestId !== suggestionsRequestIdRef.current) return;
       setSuggestionsData(data);
     } catch (error) {
+      if (requestId !== suggestionsRequestIdRef.current) return;
       setSuggestionsError(error.message || "Could not load group meal suggestions.");
       setSuggestionsData(null);
     } finally {
-      setIsLoadingSuggestions(false);
+      if (requestId === suggestionsRequestIdRef.current) {
+        setIsLoadingSuggestions(false);
+      }
     }
   }, [isAuthenticated]);
 
@@ -149,6 +157,11 @@ export default function GroupBite() {
       return;
     }
 
+    if (String(createForm.budget).trim() === "") {
+      setErrorMessage("Please enter a valid non-negative budget.");
+      return;
+    }
+
     const parsedBudget = Number(createForm.budget);
     if (!Number.isFinite(parsedBudget) || parsedBudget < 0) {
       setErrorMessage("Please enter a valid non-negative budget.");
@@ -198,6 +211,11 @@ export default function GroupBite() {
     const code = joinForm.inviteCode.trim().toUpperCase();
     if (!code) {
       setErrorMessage("Please enter a group invite code.");
+      return;
+    }
+
+    if (String(joinForm.budget).trim() === "") {
+      setErrorMessage("Please enter a valid non-negative budget.");
       return;
     }
 
@@ -252,7 +270,6 @@ export default function GroupBite() {
       };
       setGroups((prev) => prev.map((g) => (g._id === updated._id ? updated : g)));
       setBannerMessage("Updated your group budget & preferences!");
-      loadSuggestionsForGroup(updated);
     } catch (error) {
       setErrorMessage(error.message || "Could not update preferences.");
     } finally {
@@ -260,11 +277,19 @@ export default function GroupBite() {
     }
   }
 
-  function handleCopyInvite(code) {
+  async function handleCopyInvite(code) {
     if (!code) return;
-    navigator.clipboard?.writeText(code).catch(() => {});
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(""), 2000);
+    if (!navigator.clipboard?.writeText) {
+      setErrorMessage("Clipboard is not available. Please copy the invite code manually.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(code);
+      setTimeout(() => setCopiedCode(""), 2000);
+    } catch {
+      setErrorMessage("Could not copy invite code. Please copy it manually.");
+    }
   }
 
   const statusPill = !isAuthenticated
