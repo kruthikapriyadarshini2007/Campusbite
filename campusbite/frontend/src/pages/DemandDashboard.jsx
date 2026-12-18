@@ -9,13 +9,14 @@ import {
 import CuisineChart from "../components/CuisineChart.jsx";
 import DemandCard from "../components/DemandCard.jsx";
 import {
-  getCuisineRequests,
+  getAllCuisineRequests,
   getDemandAnalytics
 } from "../services/api.js";
 import "../styles/demand.css";
 
 const ANALYTICS_MAX_LIMIT = 50;
-const REQUESTS_FETCH_LIMIT = 50;
+const REQUESTS_PAGE_LIMIT = 100;
+const BUDGET_BUCKET_ORDER = ["0", "100", "150", "200", "300+"];
 
 function formatBudgetBucketLabel(bucketId) {
   if (bucketId === "300+" || Number(bucketId) >= 300) return "₹300+";
@@ -79,12 +80,118 @@ function getTimestamp(value) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
+/**
+ * Group all requests by UTC calendar day (createdAt), count daily requests,
+ * sum voteCount per day, and sort chronologically in ascending order.
+ */
+export function aggregateRequestTrends(requests = []) {
+  const byDate = new Map();
+
+  requests.forEach((req) => {
+    const timestamp = getTimestamp(req?.createdAt);
+    if (timestamp === null) return;
+
+    const date = new Date(timestamp);
+    const dateKey = date.toISOString().slice(0, 10);
+    const dayTimestamp = Date.UTC(
+      date.getUTCFullYear(),
+      date.getUTCMonth(),
+      date.getUTCDate()
+    );
+
+    const label = date.toLocaleDateString("en-IN", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC"
+    });
+
+    const curr = byDate.get(dateKey) || {
+      dateKey,
+      label,
+      primaryValue: 0,
+      secondaryValue: 0,
+      timestamp: dayTimestamp
+    };
+
+    curr.primaryValue += Number(req.voteCount || 0);
+    curr.secondaryValue += 1;
+
+    byDate.set(dateKey, curr);
+  });
+
+  return Array.from(byDate.values())
+    .sort((a, b) => a.timestamp - b.timestamp)
+    .map(({ label, primaryValue, secondaryValue }) => ({
+      label,
+      primaryValue,
+      secondaryValue
+    }));
+}
+
 function getBudgetBucket(budget) {
   if (budget < 100) return "0";
   if (budget < 150) return "100";
   if (budget < 200) return "150";
   if (budget < 300) return "200";
   return "300+";
+}
+
+export function buildBudgetChartItems(summaryData, requests = []) {
+  const apiBuckets =
+    summaryData?.budgetDistribution || summaryData?.budgetRanges;
+
+  if (Array.isArray(apiBuckets) && apiBuckets.length > 0) {
+    const hasBudgetActivity = apiBuckets.some(
+      (bucket) =>
+        Number(bucket.requests ?? bucket.count ?? 0) > 0 ||
+        Number(bucket.votes ?? 0) > 0
+    );
+
+    if (!hasBudgetActivity) {
+      return [];
+    }
+
+    return apiBuckets.map((bucket) => {
+      const count = Number(bucket.requests ?? bucket.count ?? 0);
+      const votes = Number(bucket.votes ?? 0);
+
+      return {
+        label:
+          bucket.range ||
+          bucket.label ||
+          formatBudgetBucketLabel(bucket._id),
+        primaryValue: count,
+        metricText: `${count} request${count === 1 ? "" : "s"} · ${votes} vote${votes === 1 ? "" : "s"}`
+      };
+    });
+  }
+
+  // Fallback: calculate budget distribution from fetched requests.
+  const grouped = new Map();
+
+  requests.forEach((req) => {
+    const budget = Number(req.preferredBudget);
+
+    if (!Number.isFinite(budget) || budget <= 0) return;
+
+    const bucketId = getBudgetBucket(budget);
+    grouped.set(bucketId, (grouped.get(bucketId) || 0) + 1);
+  });
+
+  return Array.from(grouped.entries())
+    .sort((a, b) => {
+      const idxA = BUDGET_BUCKET_ORDER.indexOf(a[0]);
+      const idxB = BUDGET_BUCKET_ORDER.indexOf(b[0]);
+      return (
+        (idxA === -1 ? BUDGET_BUCKET_ORDER.length : idxA) -
+        (idxB === -1 ? BUDGET_BUCKET_ORDER.length : idxB)
+      );
+    })
+    .map(([bucketId, count]) => ({
+      label: formatBudgetBucketLabel(bucketId),
+      primaryValue: count,
+      metricText: `${count} request${count === 1 ? "" : "s"}`
+    }));
 }
 
 export default function DemandDashboard() {
@@ -97,8 +204,13 @@ export default function DemandDashboard() {
   const [errorMessage, setErrorMessage] = useState("");
 
   const requestIdRef = useRef(0);
+  const abortControllerRef = useRef(null);
 
   const loadAnalytics = useCallback(async () => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const requestId = ++requestIdRef.current;
     const activeCampus = campusFilter.trim();
 
@@ -108,10 +220,12 @@ export default function DemandDashboard() {
     try {
       const [summaryRes, requestsRes] = await Promise.all([
         getDemandAnalytics(activeCampus, {
-          limit: ANALYTICS_MAX_LIMIT
+          limit: ANALYTICS_MAX_LIMIT,
+          signal: controller.signal
         }),
-        getCuisineRequests(activeCampus, {
-          limit: REQUESTS_FETCH_LIMIT
+        getAllCuisineRequests(activeCampus, {
+          limit: REQUESTS_PAGE_LIMIT,
+          signal: controller.signal
         })
       ]);
 
@@ -141,7 +255,9 @@ export default function DemandDashboard() {
         );
       }
     } catch (error) {
-      if (requestId !== requestIdRef.current) return;
+      if (requestId !== requestIdRef.current || error?.name === "AbortError") {
+        return;
+      }
 
       setSummaryData(null);
       setRequests([]);
@@ -162,10 +278,11 @@ export default function DemandDashboard() {
     loadAnalytics();
   }, [loadAnalytics]);
 
-  // Invalidate pending requests when this page unmounts.
+  // Invalidate and abort pending requests when this page unmounts.
   useEffect(() => {
     return () => {
       requestIdRef.current += 1;
+      abortControllerRef.current?.abort();
     };
   }, []);
 
@@ -204,46 +321,10 @@ export default function DemandDashboard() {
     );
   }, [summaryData, requests]);
 
-  const budgetChartItems = useMemo(() => {
-    const apiBuckets =
-      summaryData?.budgetDistribution || summaryData?.budgetRanges;
-
-    if (Array.isArray(apiBuckets) && apiBuckets.length > 0) {
-      return apiBuckets.map((bucket) => {
-        const count = Number(bucket.requests ?? bucket.count ?? 0);
-        const votes = Number(bucket.votes ?? 0);
-
-        return {
-          label:
-            bucket.range ||
-            bucket.label ||
-            formatBudgetBucketLabel(bucket._id),
-          primaryValue: count,
-          metricText: `${count} request${count === 1 ? "" : "s"} · ${votes} vote${votes === 1 ? "" : "s"}`
-        };
-      });
-    }
-
-    // Fallback: calculate budget distribution from fetched requests.
-    const grouped = new Map();
-
-    requests.forEach((req) => {
-      const budget = Number(req.preferredBudget);
-
-      if (!Number.isFinite(budget) || budget <= 0) return;
-
-      const bucketId = getBudgetBucket(budget);
-      grouped.set(bucketId, (grouped.get(bucketId) || 0) + 1);
-    });
-
-    return Array.from(grouped.entries())
-      .sort((a, b) => Number(a[0]) - Number(b[0]))
-      .map(([bucketId, count]) => ({
-        label: formatBudgetBucketLabel(bucketId),
-        primaryValue: count,
-        metricText: `${count} request${count === 1 ? "" : "s"}`
-      }));
-  }, [summaryData, requests]);
+  const budgetChartItems = useMemo(
+    () => buildBudgetChartItems(summaryData, requests),
+    [summaryData, requests]
+  );
 
   const topDishChartItems = useMemo(() => {
     const apiDishes = summaryData?.topDishes || [];
@@ -344,42 +425,7 @@ export default function DemandDashboard() {
         }));
     }
 
-    const byDate = new Map();
-
-    requests.forEach((req) => {
-      const timestamp = getTimestamp(req.createdAt);
-
-      if (timestamp === null) return;
-
-      const date = new Date(timestamp);
-      const dateKey = date.toISOString().slice(0, 10);
-
-      const label = date.toLocaleDateString("en-IN", {
-        month: "short",
-        day: "numeric"
-      });
-
-      const curr = byDate.get(dateKey) || {
-        label,
-        primaryValue: 0,
-        secondaryValue: 0,
-        timestamp
-      };
-
-      curr.primaryValue += Number(req.voteCount || 0);
-      curr.secondaryValue += 1;
-
-      byDate.set(dateKey, curr);
-    });
-
-    return Array.from(byDate.values())
-      .sort((a, b) => a.timestamp - b.timestamp)
-      .slice(-7)
-      .map(({ label, primaryValue, secondaryValue }) => ({
-        label,
-        primaryValue,
-        secondaryValue
-      }));
+    return aggregateRequestTrends(requests).slice(-7);
   }, [summaryData, requests]);
 
   const kpis = useMemo(() => {
