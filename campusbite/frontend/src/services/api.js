@@ -84,23 +84,6 @@ export function getRestaurants(filters = {}) {
   return apiRequest(`/restaurants${buildQuery(filters)}`);
 }
 
-/* ---------- Timetable & Break Recommendations (Members 2 + 3) ---------- */
-
-export function getTimetable() {
-  return apiRequest("/timetable");
-}
-
-export function saveTimetable(entries) {
-  return apiRequest("/timetable", {
-    method: "PUT",
-    body: JSON.stringify({ entries })
-  });
-}
-
-export function getTimetableRecommendations(params = {}) {
-  return apiRequest(`/timetable/recommendations${buildQuery(params)}`);
-}
-
 /* ---------- GroupBite (Members 2 + 3) ---------- */
 
 export function getMyGroups() {
@@ -156,13 +139,18 @@ export function createCuisineRequest(payload) {
   });
 }
 
-export function voteForCuisineRequest(requestId, studentId) {
+export function voteForCuisineRequest(requestId) {
   return apiRequest(`/cuisines/${requestId}/vote`, {
-    method: "POST",
-    body: JSON.stringify({ studentId })
+    method: "POST"
+  });
+}
+
+export function removeVoteForCuisineRequest(requestId) {
+  return apiRequest(`/cuisines/${requestId}/vote`, {
+    method: "DELETE"
   });
 }
 
 export function getDemandAnalytics(campus) {
-  return apiRequest(`/cuisines/analytics/summary${buildQuery({ campus })}`);
+  return apiRequest(`/demand/analytics${buildQuery({ campus })}`);
 }
