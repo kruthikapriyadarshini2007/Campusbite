@@ -1,3 +1,8 @@
+const toSafeNumber = (value) => {
+  const num = Number(value ?? 0);
+  return Number.isFinite(num) ? num : 0;
+};
+
 export default function CuisineChart({
   title,
   subtitle,
@@ -5,7 +10,7 @@ export default function CuisineChart({
   variant = "dual-bar",
   emptyMessage = "No chart data available yet."
 }) {
-  if (!items || items.length === 0) {
+  if (!Array.isArray(items) || items.length === 0) {
     return (
       <section className="dm-card">
         <div className="dm-card-header">
@@ -21,11 +26,11 @@ export default function CuisineChart({
 
   const maxPrimary = Math.max(
     1,
-    ...items.map((item) => Number(item.primaryValue ?? item.votes ?? item.count ?? 0))
+    ...items.map((item) => toSafeNumber(item.primaryValue ?? item.votes ?? item.count))
   );
   const maxSecondary = Math.max(
     1,
-    ...items.map((item) => Number(item.secondaryValue ?? item.requests ?? 0))
+    ...items.map((item) => toSafeNumber(item.secondaryValue ?? item.requests))
   );
 
   return (
@@ -47,8 +52,8 @@ export default function CuisineChart({
         <div className="dm-trend-chart" role="img" aria-label={title}>
           <div className="dm-trend-columns">
             {items.map((item, idx) => {
-              const votes = Number(item.primaryValue ?? item.votes ?? 0);
-              const requests = Number(item.secondaryValue ?? item.requests ?? 0);
+              const votes = toSafeNumber(item.primaryValue ?? item.votes);
+              const requests = toSafeNumber(item.secondaryValue ?? item.requests);
               const voteHeight = votes > 0 ? Math.max(6, Math.round((votes / maxPrimary) * 100)) : 0;
               const reqHeight = requests > 0 ? Math.max(6, Math.round((requests / maxSecondary) * 100)) : 0;
 
@@ -76,8 +81,8 @@ export default function CuisineChart({
       ) : (
         <ul className="dm-bar-list">
           {items.map((item, idx) => {
-            const primary = Number(item.primaryValue ?? item.votes ?? item.count ?? 0);
-            const secondary = Number(item.secondaryValue ?? item.requests ?? 0);
+            const primary = toSafeNumber(item.primaryValue ?? item.votes ?? item.count);
+            const secondary = toSafeNumber(item.secondaryValue ?? item.requests);
             const primaryPct = Math.round((primary / maxPrimary) * 100);
             const secondaryPct = Math.round((secondary / maxSecondary) * 100);
 

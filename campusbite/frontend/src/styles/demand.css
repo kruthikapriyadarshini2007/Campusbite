@@ -293,6 +293,12 @@
   background: var(--cb-navy, #0B2545);
 }
 
+.dm-trend-chart {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .dm-trend-columns {
   height: 190px;
   display: grid;
@@ -426,5 +432,19 @@
 @media (max-width: 560px) {
   .dm-kpi-grid {
     grid-template-columns: 1fr;
+  }
+
+  .dm-trend-columns {
+    grid-template-columns: repeat(7, minmax(38px, 1fr));
+    gap: 6px;
+  }
+
+  .dm-trend-bar {
+    width: 10px;
+  }
+
+  .dm-trend-value,
+  .dm-trend-label {
+    font-size: 10px;
   }
 }

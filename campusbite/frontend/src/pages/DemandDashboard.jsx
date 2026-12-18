@@ -327,7 +327,9 @@ export default function DemandDashboard() {
   );
 
   const topDishChartItems = useMemo(() => {
-    const apiDishes = summaryData?.topDishes || [];
+    const apiDishes = Array.isArray(summaryData?.topDishes)
+      ? summaryData.topDishes
+      : [];
 
     return apiDishes.map((item) => ({
       label: item.cuisine
@@ -339,7 +341,9 @@ export default function DemandDashboard() {
   }, [summaryData]);
 
   const campusBreakdownItems = useMemo(() => {
-    const apiCampuses = summaryData?.campusBreakdown || [];
+    const apiCampuses = Array.isArray(summaryData?.campusBreakdown)
+      ? summaryData.campusBreakdown
+      : [];
 
     return apiCampuses.map((item) => ({
       label: item.campus || "Unknown",
