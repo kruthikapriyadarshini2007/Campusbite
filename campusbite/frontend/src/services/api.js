@@ -1,6 +1,6 @@
-
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 const AUTH_STORAGE_KEY = "campusbite_auth";
+const PROFILE_PREVIEW_KEY = "campusbite_profile_preview";
 const MAX_REQUEST_LIMIT = 50;
 const MAX_CUISINE_PAGE_LIMIT = 100;
 const PAGINATION_CONCURRENCY = 4;
@@ -25,10 +25,11 @@ export function saveStoredSession(session) {
 }
 
 /**
- * Clear stored authentication session.
+ * Clear stored authentication session and local preview cache.
  */
 export function clearStoredSession() {
   localStorage.removeItem(AUTH_STORAGE_KEY);
+  localStorage.removeItem(PROFILE_PREVIEW_KEY);
 }
 
 function buildQuery(params = {}) {
@@ -55,6 +56,7 @@ function normalizePage(page) {
   if (!Number.isFinite(parsed) || parsed < 1) return undefined;
   return parsed;
 }
+
 function normalizeCampus(campus) {
   if (typeof campus !== "string") return "";
   return campus.trim();
@@ -62,11 +64,13 @@ function normalizeCampus(campus) {
 
 /**
  * Shared HTTP request wrapper for CampusBite backend APIs.
- * Attaches Bearer token when available and preserves backend error payloads.
+ * Attaches Bearer token when available, preserves backend error payloads,
+ * and clears expired/invalid sessions automatically on 401 responses.
  */
 export async function apiRequest(path, options = {}) {
   const session = getStoredSession();
-  const authHeader = session?.token ? { Authorization: `Bearer ${session.token}` } : {};
+  const hasToken = Boolean(session?.token);
+  const authHeader = hasToken ? { Authorization: `Bearer ${session.token}` } : {};
 
   let response;
   try {
@@ -91,8 +95,17 @@ export async function apiRequest(path, options = {}) {
     }
     return {};
   });
+
   if (!response.ok) {
-    const error = new Error(data.message || `Request failed (${response.status})`);
+    if (response.status === 401 && hasToken) {
+      clearStoredSession();
+      window.dispatchEvent(new Event("campusbite-auth-change"));
+    }
+    const error = new Error(
+      response.status === 401 && hasToken
+        ? data.message || "Your session has expired. Please log in again."
+        : data.message || `Request failed (${response.status})`
+    );
     error.status = response.status;
     error.data = data;
     throw error;
@@ -102,6 +115,16 @@ export async function apiRequest(path, options = {}) {
 
 export function getHealth() {
   return apiRequest("/health");
+}
+
+/* ---------- Food & Restaurant Discovery (Member 2) ---------- */
+
+export function getFoods(filters = {}) {
+  return apiRequest(`/food${buildQuery(filters)}`);
+}
+
+export function getRestaurants(filters = {}) {
+  return apiRequest(`/restaurants${buildQuery(filters)}`);
 }
 
 /* ---------- GroupBite (Members 2 + 3) ---------- */
@@ -146,7 +169,7 @@ export function getGroupSuggestions(groupId) {
   return apiRequest(`/groups/${groupId}/suggestions`);
 }
 
-/* ---------- CampusCravings & Demand Intelligence (Member 4) ---------- */
+/* ---------- CampusCravings & Demand Intelligence (Members 3 + 4) ---------- */
 
 export function getCuisineRequests(campus, options = {}) {
   const { limit, page, signal, ...rest } = options || {};
