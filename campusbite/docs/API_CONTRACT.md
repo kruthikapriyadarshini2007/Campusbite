@@ -295,7 +295,7 @@ Returns suggestions computed from real MongoDB `Food` and `Restaurant` records:
 See [`docs/API_DOCUMENTATION.md`](API_DOCUMENTATION.md) for complete schemas, validation rules, error responses, and Postman test cases.
 
 ### List requests
-`GET /cuisines?campus=SR%20University&cuisine=Chinese&status=open&sort=votes&page=1&limit=20`
+`GET /cuisines?campus=SR%20University&cuisine=Chinese&status=open&sort=votes&page=1&limit=20` (alias: `GET /cuisines/requests`, using the same query parameters and response structure)
 
 Response (`200 OK`): `{ "requests": [ ... ], "pagination": { "total", "page", "limit", "totalPages" } }`
 
@@ -335,14 +335,16 @@ Response (`201 Created`): `{ "message": "Vote recorded.", "requestId": "...", "v
 Response (`200 OK`): `{ "message": "Vote removed.", "requestId": "...", "voteCount": 0 }` (`404` if request missing or student has not voted)
 
 ### Demand Analytics
-`GET /demand/analytics?campus=SR%20University&limit=10` (compatibility alias: `GET /cuisines/analytics/summary`)
+`GET /demand/analytics?campus=SR%20University&limit=10` (compatibility alias: `GET /cuisines/analytics/summary`, returning the same response structure)
 
-Response (`200 OK`): `{ "campus", "totalRequests", "totalVotes", "topCuisines", "topDishes", "budgetDistribution", "campusBreakdown" }`
+Response (`200 OK`): `{ "campus", "totalRequests", "totalVotes", "averageBudget", "topCuisines", "topDishes", "budgetDistribution", "campusBreakdown" }`
+
+`averageBudget` is the top-level average of `preferredBudget` across matching requests, rounded to 2 decimal places (`0` when no matching requests exist).
 
 ---
 
 ## Teammate Coordination Notes
 
 - **Member 1 (Student Frontend):** Can wire login/signup to `/api/auth/signup` and `/api/auth/login`, store the JWT token, and call `/api/restaurants`, `/api/food?cuisine=...&maxPrice=...`, `/api/students/me`, and `/api/cuisines` (with `Authorization: Bearer <token>` for creating requests and voting).
-- **Member 3 (GroupBite & Dashboard Frontend):** Can wire `frontend/src/services/api.js` (with `Authorization: Bearer <token>`) to `/api/groups`, `/api/groups/join`, `/api/groups/:id`, `/api/groups/:id/preferences`, `/api/groups/:id/suggestions`, and `/api/demand/analytics` (consuming `totalRequests`, `totalVotes`, `topCuisines`, `topDishes`, `budgetDistribution`, and `campusBreakdown`). Timetable endpoints (`PUT /timetable`, `GET /timetable/recommendations`) remain open for Member 2 + Member 3 coordination if needed.
+- **Member 3 (GroupBite & Dashboard Frontend):** Can wire `frontend/src/services/api.js` (with `Authorization: Bearer <token>`) to `/api/groups`, `/api/groups/join`, `/api/groups/:id`, `/api/groups/:id/preferences`, `/api/groups/:id/suggestions`, and `/api/demand/analytics` (consuming `totalRequests`, `totalVotes`, `averageBudget`, `topCuisines`, `topDishes`, `budgetDistribution`, and `campusBreakdown`). Timetable endpoints (`PUT /timetable`, `GET /timetable/recommendations`) remain open for Member 2 + Member 3 coordination if needed.
 - **Member 4 (CampusCravings & Demand):** Implemented and integrated with `requireAuth` (`req.user.id`), `DELETE /api/cuisines/:id/vote`, `demandService.js`, and `/api/demand/analytics` mounted in `backend/src/app.js`. See [`docs/API_DOCUMENTATION.md`](API_DOCUMENTATION.md) for full details.
