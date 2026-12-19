@@ -29,9 +29,20 @@ export function clearStoredSession() {
   localStorage.removeItem(PROFILE_PREVIEW_KEY);
 }
 
+function buildQuery(params = {}) {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      search.set(key, String(value));
+    }
+  });
+  const queryString = search.toString();
+  return queryString ? `?${queryString}` : "";
+}
+
 /**
  * Shared HTTP request wrapper for CampusBite backend APIs.
- * Preserves error messages from JSON payloads, attaches Bearer token when available,
+ * Attaches Bearer token when available, preserves backend error payloads,
  * and clears expired/invalid sessions automatically on 401 responses.
  */
 export async function apiRequest(path, options = {}) {
@@ -49,11 +60,20 @@ export async function apiRequest(path, options = {}) {
         ...options.headers
       }
     });
-  } catch {
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw error;
+    }
     throw new Error("Unable to connect to the CampusBite server. Please check that the backend is running.");
   }
 
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch((error) => {
+    if (error?.name === "AbortError") {
+      throw error;
+    }
+    return {};
+  });
+
   if (!response.ok) {
     if (response.status === 401 && hasToken) {
       clearStoredSession();
@@ -75,9 +95,62 @@ export function getHealth() {
   return apiRequest("/health");
 }
 
+/* ---------- Food & Restaurant Discovery (Member 2) ---------- */
+
+export function getFoods(filters = {}) {
+  return apiRequest(`/food${buildQuery(filters)}`);
+}
+
+export function getRestaurants(filters = {}) {
+  return apiRequest(`/restaurants${buildQuery(filters)}`);
+}
+
+/* ---------- GroupBite (Members 2 + 3) ---------- */
+
+export function getMyGroups() {
+  return apiRequest("/groups");
+}
+
+export function createGroup(payload) {
+  return apiRequest("/groups", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function joinGroup(payload) {
+  return apiRequest("/groups/join", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function joinGroupById(groupId, payload = {}) {
+  return apiRequest(`/groups/${groupId}/join`, {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function getGroupById(groupId) {
+  return apiRequest(`/groups/${groupId}`);
+}
+
+export function updateGroupPreferences(groupId, payload) {
+  return apiRequest(`/groups/${groupId}/preferences`, {
+    method: "PUT",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function getGroupSuggestions(groupId) {
+  return apiRequest(`/groups/${groupId}/suggestions`);
+}
+
+/* ---------- CampusCravings & Demand Intelligence (Members 3 + 4) ---------- */
+
 export function getCuisineRequests(campus) {
-  const query = campus ? `?campus=${encodeURIComponent(campus)}` : "";
-  return apiRequest(`/cuisines${query}`);
+  return apiRequest(`/cuisines${buildQuery({ campus })}`);
 }
 
 export function createCuisineRequest(payload) {
@@ -93,7 +166,12 @@ export function voteForCuisineRequest(requestId) {
   });
 }
 
+export function removeVoteForCuisineRequest(requestId) {
+  return apiRequest(`/cuisines/${requestId}/vote`, {
+    method: "DELETE"
+  });
+}
+
 export function getDemandAnalytics(campus) {
-  const query = campus ? `?campus=${encodeURIComponent(campus)}` : "";
-  return apiRequest(`/demand/analytics${query}`);
+  return apiRequest(`/demand/analytics${buildQuery({ campus })}`);
 }
