@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import DetailModal from "../components/DetailModal.jsx";
 import FoodCard from "../components/FoodCard.jsx";
@@ -28,6 +28,8 @@ export default function StudentDashboard() {
   const [timetable, setTimetable] = useState(null);
   const [cravings, setCravings] = useState([]);
   const [cravingsOnline, setCravingsOnline] = useState(false);
+  const [cravingsError, setCravingsError] = useState("");
+  const [isLoadingCravings, setIsLoadingCravings] = useState(false);
 
   const [selectedBreakIndex, setSelectedBreakIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
@@ -37,6 +39,8 @@ export default function StudentDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [hasDemoFallback, setHasDemoFallback] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const dashboardRequestIdRef = useRef(0);
+  const cravingsRequestIdRef = useRef(0);
 
   useEffect(() => {
     function syncSession() {
@@ -46,58 +50,77 @@ export default function StudentDashboard() {
     return () => window.removeEventListener("campusbite-auth-change", syncSession);
   }, []);
 
-  useEffect(() => {
-    if (!session?.token) return undefined;
-    let active = true;
+  const loadCravings = useCallback(async (campusName) => {
+    const requestId = ++cravingsRequestIdRef.current;
+    setIsLoadingCravings(true);
+    setCravingsError("");
 
-    async function loadDashboard() {
-      setIsLoading(true);
-      setErrorMessage("");
-      try {
-        const [profileRes, foodsRes, restRes, timetableRes] = await Promise.all([
-          getStudentProfile(),
-          getFoods(),
-          getRestaurants(),
-          getTimetableRecommendations()
-        ]);
-
-        if (!active) return;
-
-        setProfile(profileRes.profile);
-        setFoods(foodsRes.items);
-        setRestaurants(restRes.items);
-        setTimetable(timetableRes.timetable);
-        setHasDemoFallback(
-          profileRes.source !== "api" ||
-            foodsRes.source !== "api" ||
-            restRes.source !== "api"
-        );
-
-        // Attempt live CampusCravings fetch from backend
-        try {
-          const cravingsData = await getCuisineRequests(profileRes.profile.campus);
-          if (!active) return;
-          const list = Array.isArray(cravingsData)
-            ? cravingsData
-            : cravingsData.requests || cravingsData.cuisines || [];
-          setCravings(list.slice(0, 3));
-          setCravingsOnline(true);
-        } catch {
-          if (active) setCravingsOnline(false);
-        }
-      } catch (error) {
-        if (!active) return;
-        setErrorMessage(error.message || "Failed to load dashboard data.");
-      } finally {
-        if (active) setIsLoading(false);
+    try {
+      const cravingsData = await getCuisineRequests(campusName);
+      if (requestId !== cravingsRequestIdRef.current) return;
+      const list = Array.isArray(cravingsData)
+        ? cravingsData
+        : cravingsData?.requests || cravingsData?.cuisines || [];
+      setCravings(list.slice(0, 3));
+      setCravingsOnline(true);
+    } catch (error) {
+      if (requestId !== cravingsRequestIdRef.current) return;
+      setCravings([]);
+      setCravingsOnline(false);
+      setCravingsError(
+        error.message || "Could not load CampusCravings requests right now."
+      );
+    } finally {
+      if (requestId === cravingsRequestIdRef.current) {
+        setIsLoadingCravings(false);
       }
     }
+  }, []);
 
+  const loadDashboard = useCallback(async () => {
+    if (!session?.token) return;
+    const requestId = ++dashboardRequestIdRef.current;
+
+    setIsLoading(true);
+    setErrorMessage("");
+    try {
+      const [profileRes, foodsRes, restRes, timetableRes] = await Promise.all([
+        getStudentProfile(),
+        getFoods(),
+        getRestaurants(),
+        getTimetableRecommendations()
+      ]);
+
+      if (requestId !== dashboardRequestIdRef.current) return;
+
+      setProfile(profileRes.profile);
+      setFoods(foodsRes.items);
+      setRestaurants(restRes.items);
+      setTimetable(timetableRes.timetable);
+      setHasDemoFallback(
+        profileRes.source !== "api" ||
+          foodsRes.source !== "api" ||
+          restRes.source !== "api"
+      );
+
+      await loadCravings(profileRes.profile.campus);
+    } catch (error) {
+      if (requestId !== dashboardRequestIdRef.current) return;
+      setErrorMessage(error.message || "Failed to load dashboard data.");
+    } finally {
+      if (requestId === dashboardRequestIdRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, [session?.token, loadCravings]);
+
+  useEffect(() => {
     loadDashboard();
     return () => {
-      active = false;
+      dashboardRequestIdRef.current += 1;
+      cravingsRequestIdRef.current += 1;
     };
-  }, [session?.token]);
+  }, [loadDashboard]);
 
   const cuisineOptions = useMemo(
     () => buildAvailableCuisines(foods, restaurants),
@@ -214,6 +237,43 @@ export default function StudentDashboard() {
     );
   }
 
+  if (errorMessage && !profile) {
+    return (
+      <section className="cb-page-section">
+        <div className="cb-container">
+          <div className="cb-alert cb-alert-error" role="alert">
+            <span>{errorMessage}</span>{" "}
+            <button
+              type="button"
+              className="cb-link-btn"
+              onClick={loadDashboard}
+              disabled={isLoading}
+            >
+              Retry
+            </button>
+          </div>
+          <div className="cb-empty-state-card">
+            <h2>Unable to load your campus dashboard</h2>
+            <p>{errorMessage}</p>
+            <div className="cb-placeholder-actions">
+              <button
+                type="button"
+                className="cb-btn cb-btn-primary"
+                onClick={loadDashboard}
+                disabled={isLoading}
+              >
+                Retry
+              </button>
+              <Link to="/discover" className="cb-btn cb-btn-secondary">
+                Explore Food Discovery
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="cb-page-section">
       <div className="cb-container">
@@ -279,7 +339,15 @@ export default function StudentDashboard() {
 
         {errorMessage && (
           <div className="cb-alert cb-alert-error" role="alert">
-            {errorMessage}
+            <span>{errorMessage}</span>{" "}
+            <button
+              type="button"
+              className="cb-link-btn"
+              onClick={loadDashboard}
+              disabled={isLoading}
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -514,7 +582,27 @@ export default function StudentDashboard() {
                 friends, or view aggregated campus demand insights.
               </p>
 
-              {cravingsOnline && cravings.length > 0 && (
+              {isLoadingCravings && (
+                <p className="cb-field-hint" style={{ marginTop: "12px" }}>
+                  Loading live CampusCravings requests...
+                </p>
+              )}
+
+              {!isLoadingCravings && cravingsError && (
+                <div className="cb-alert cb-alert-error" role="alert" style={{ marginTop: "14px", marginBottom: 0 }}>
+                  <span>{cravingsError}</span>{" "}
+                  <button
+                    type="button"
+                    className="cb-link-btn"
+                    onClick={() => loadCravings(profile?.campus)}
+                    disabled={isLoadingCravings}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {!isLoadingCravings && !cravingsError && cravingsOnline && cravings.length > 0 && (
                 <div className="cb-craving-live-list">
                   <strong>Live CampusCravings requests:</strong>
                   <ul>

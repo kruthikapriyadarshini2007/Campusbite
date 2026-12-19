@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { getCurrentSession } from "../services/authService.js";
 import {
@@ -27,6 +27,7 @@ export default function Profile() {
   const [isSaving, setIsSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState(null);
   const [loadError, setLoadError] = useState("");
+  const loadRequestIdRef = useRef(0);
 
   useEffect(() => {
     function syncSession() {
@@ -36,32 +37,39 @@ export default function Profile() {
     return () => window.removeEventListener("campusbite-auth-change", syncSession);
   }, []);
 
-  useEffect(() => {
-    if (!session?.token) return undefined;
-    let active = true;
-    async function loadProfile() {
-      setIsLoading(true);
-      setLoadError("");
-      try {
-        const result = await getStudentProfile();
-        if (!active) return;
-        setProfile(result.profile);
-        setPreferredCuisines(result.profile.preferredCuisines || []);
-        setDietaryPreference(result.profile.dietaryPreference || "no-preference");
-        setUsualBudget(result.profile.usualBudget ?? 150);
-        setDataSource(result.source);
-      } catch (error) {
-        if (!active) return;
-        setLoadError(error.message || "Unable to load student profile.");
-      } finally {
-        if (active) setIsLoading(false);
+  const loadProfile = useCallback(async () => {
+    if (!session?.token) return;
+    const requestId = ++loadRequestIdRef.current;
+
+    setIsLoading(true);
+    setLoadError("");
+    setSaveFeedback(null);
+    try {
+      const result = await getStudentProfile();
+      if (requestId !== loadRequestIdRef.current) return;
+      setProfile(result.profile);
+      setPreferredCuisines(result.profile.preferredCuisines || []);
+      setDietaryPreference(result.profile.dietaryPreference || "no-preference");
+      setUsualBudget(result.profile.usualBudget ?? 150);
+      setDataSource(result.source);
+    } catch (error) {
+      if (requestId !== loadRequestIdRef.current) return;
+      setProfile(null);
+      setDataSource("error");
+      setLoadError(error.message || "Unable to load student profile.");
+    } finally {
+      if (requestId === loadRequestIdRef.current) {
+        setIsLoading(false);
       }
     }
+  }, [session?.token]);
+
+  useEffect(() => {
     loadProfile();
     return () => {
-      active = false;
+      loadRequestIdRef.current += 1;
     };
-  }, [session?.token]);
+  }, [loadProfile]);
 
   if (!session?.token) {
     return (
@@ -148,13 +156,42 @@ export default function Profile() {
           </div>
         )}
 
-        {loadError && (
-          <div className="cb-alert cb-alert-error" role="alert">
-            {loadError}
-          </div>
-        )}
-
-        <div className="cb-profile-layout">
+        {loadError || !profile ? (
+          <>
+            <div className="cb-alert cb-alert-error" role="alert">
+              <span>{loadError || "Unable to load student profile."}</span>{" "}
+              <button
+                type="button"
+                className="cb-link-btn"
+                onClick={loadProfile}
+                disabled={isLoading}
+              >
+                Retry
+              </button>
+            </div>
+            <div className="cb-empty-state-card">
+              <h2>Could not load your student profile</h2>
+              <p>
+                {loadError ||
+                  "We could not retrieve your student identity and preferences right now. Please retry."}
+              </p>
+              <div className="cb-placeholder-actions">
+                <button
+                  type="button"
+                  className="cb-btn cb-btn-primary"
+                  onClick={loadProfile}
+                  disabled={isLoading}
+                >
+                  Retry
+                </button>
+                <Link to="/dashboard" className="cb-btn cb-btn-secondary">
+                  Back to Dashboard
+                </Link>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="cb-profile-layout">
           <aside className="cb-profile-identity-card">
             <div className="cb-profile-avatar-lg" aria-hidden="true">
               {(profile?.name || "S").charAt(0).toUpperCase()}
@@ -322,6 +359,7 @@ export default function Profile() {
             </div>
           </form>
         </div>
+        )}
       </div>
     </section>
   );

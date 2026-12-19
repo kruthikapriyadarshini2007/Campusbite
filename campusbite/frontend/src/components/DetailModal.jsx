@@ -86,10 +86,13 @@ export default function DetailModal({ item, type, relatedFoods = [], onClose }) 
                     <strong>★ {item.rating}</strong>
                   </div>
                 ) : (
-                  item.prepTimeMinutes && (
+                  (item.prepTimeMinutes ?? item.preparationTimeMins) > 0 && (
                     <div className="cb-fact-box">
                       <span>Prep Estimate</span>
-                      <strong>~{item.prepTimeMinutes} mins (demo)</strong>
+                      <strong>
+                        ~{item.prepTimeMinutes ?? item.preparationTimeMins} mins
+                        {item.isDemoData ? " (demo)" : ""}
+                      </strong>
                     </div>
                   )
                 )}
