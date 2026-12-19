@@ -1,6 +1,9 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 const AUTH_STORAGE_KEY = "campusbite_auth";
 const PROFILE_PREVIEW_KEY = "campusbite_profile_preview";
+const MAX_REQUEST_LIMIT = 50;
+const MAX_CUISINE_PAGE_LIMIT = 100;
+const PAGINATION_CONCURRENCY = 4;
 
 /**
  * Retrieve stored session metadata (token and student profile) if present.
@@ -38,6 +41,25 @@ function buildQuery(params = {}) {
   });
   const queryString = search.toString();
   return queryString ? `?${queryString}` : "";
+}
+
+function normalizeLimit(limit, maxLimit = MAX_REQUEST_LIMIT) {
+  if (limit === undefined || limit === null || limit === "") return undefined;
+  const parsed = Math.trunc(Number(limit));
+  if (!Number.isFinite(parsed) || parsed < 1) return undefined;
+  return Math.min(parsed, maxLimit);
+}
+
+function normalizePage(page) {
+  if (page === undefined || page === null || page === "") return undefined;
+  const parsed = Math.trunc(Number(page));
+  if (!Number.isFinite(parsed) || parsed < 1) return undefined;
+  return parsed;
+}
+
+function normalizeCampus(campus) {
+  if (typeof campus !== "string") return "";
+  return campus.trim();
 }
 
 /**
@@ -149,12 +171,118 @@ export function getGroupSuggestions(groupId) {
 
 /* ---------- CampusCravings & Demand Intelligence (Members 3 + 4) ---------- */
 
-export function getCuisineRequests(campus) {
-  return apiRequest(`/cuisines${buildQuery({ campus })}`);
+export function getCuisineRequests(campus, options = {}) {
+  const { limit, page, signal, ...rest } = options || {};
+
+  return apiRequest(
+    `/cuisines${buildQuery({
+      ...rest,
+      campus: normalizeCampus(campus),
+      page: normalizePage(page),
+      limit: normalizeLimit(limit, MAX_CUISINE_PAGE_LIMIT)
+    })}`,
+    signal ? { signal } : {}
+  );
+}
+
+function extractRequestsList(response) {
+  if (Array.isArray(response)) return response;
+  return response?.requests || response?.cuisines || [];
+}
+
+function deduplicateRequests(pageLists) {
+  const seenIds = new Set();
+  const combined = [];
+
+  for (const items of pageLists) {
+    for (const item of items) {
+      const id = item?._id;
+      if (id !== undefined && id !== null) {
+        const key = String(id);
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+      }
+      combined.push(item);
+    }
+  }
+
+  return combined;
+}
+
+/**
+ * Fetch all matching cuisine request pages using page=1..totalPages with limit=100.
+ * Rejects if any page fails so callers never treat partial data as complete.
+ */
+export async function getAllCuisineRequests(campus, options = {}) {
+  const { limit = MAX_CUISINE_PAGE_LIMIT, page: _ignoredPage, signal, ...filters } = options || {};
+  const pageSize = normalizeLimit(limit, MAX_CUISINE_PAGE_LIMIT) || MAX_CUISINE_PAGE_LIMIT;
+
+  const firstRes = await getCuisineRequests(campus, {
+    ...filters,
+    page: 1,
+    limit: pageSize,
+    signal
+  });
+
+  const firstItems = extractRequestsList(firstRes);
+  if (Array.isArray(firstRes)) {
+    return {
+      requests: deduplicateRequests([firstItems]),
+      pagination: {
+        total: firstItems.length,
+        page: 1,
+        limit: pageSize,
+        totalPages: 1
+      },
+      pagesFetched: 1
+    };
+  }
+
+  const rawTotalPages = Number(firstRes?.pagination?.totalPages);
+  const totalPages = Number.isInteger(rawTotalPages) && rawTotalPages >= 1 ? rawTotalPages : 1;
+  const rawTotal = Number(firstRes?.pagination?.total);
+  const total = Number.isFinite(rawTotal) && rawTotal >= 0 ? rawTotal : firstItems.length;
+
+  const pageResults = new Array(totalPages);
+  pageResults[0] = firstItems;
+
+  if (totalPages > 1) {
+    let nextPage = 2;
+    const workerCount = Math.min(PAGINATION_CONCURRENCY, totalPages - 1);
+
+    async function runWorker() {
+      while (nextPage <= totalPages) {
+        if (signal?.aborted) {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }
+        const currentPage = nextPage++;
+        const pageRes = await getCuisineRequests(campus, {
+          ...filters,
+          page: currentPage,
+          limit: pageSize,
+          signal
+        });
+        pageResults[currentPage - 1] = extractRequestsList(pageRes);
+      }
+    }
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  }
+
+  return {
+    requests: deduplicateRequests(pageResults),
+    pagination: {
+      total,
+      page: 1,
+      limit: pageSize,
+      totalPages
+    },
+    pagesFetched: totalPages
+  };
 }
 
 export function createCuisineRequest(payload) {
-  return apiRequest("/cuisines", {
+  return apiRequest("/cuisines/request", {
     method: "POST",
     body: JSON.stringify(payload)
   });
@@ -172,6 +300,14 @@ export function removeVoteForCuisineRequest(requestId) {
   });
 }
 
-export function getDemandAnalytics(campus) {
-  return apiRequest(`/demand/analytics${buildQuery({ campus })}`);
+export function getDemandAnalytics(campus, options = {}) {
+  const { limit, signal } = options || {};
+
+  return apiRequest(
+    `/demand/analytics${buildQuery({
+      campus: normalizeCampus(campus),
+      limit: normalizeLimit(limit, MAX_REQUEST_LIMIT)
+    })}`,
+    signal ? { signal } : {}
+  );
 }
