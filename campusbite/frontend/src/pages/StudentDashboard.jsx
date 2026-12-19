@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import DetailModal from "../components/DetailModal.jsx";
 import FoodCard from "../components/FoodCard.jsx";
 import RestaurantCard from "../components/RestaurantCard.jsx";
 import { getCuisineRequests } from "../services/api.js";
+import { getCurrentSession } from "../services/authService.js";
 import {
+  buildAvailableCuisines,
   getFoods,
   getRestaurants,
   getTimetableRecommendations
 } from "../services/foodService.js";
-import { CUISINE_OPTIONS, getStudentProfile } from "../services/profileService.js";
+import { getStudentProfile } from "../services/profileService.js";
 import {
   filterFoods,
   filterRestaurants,
@@ -19,6 +21,7 @@ import {
 
 export default function StudentDashboard() {
   const navigate = useNavigate();
+  const [session, setSession] = useState(() => getCurrentSession());
   const [profile, setProfile] = useState(null);
   const [foods, setFoods] = useState([]);
   const [restaurants, setRestaurants] = useState([]);
@@ -32,10 +35,19 @@ export default function StudentDashboard() {
   const [detailModal, setDetailModal] = useState({ item: null, type: "food" });
 
   const [isLoading, setIsLoading] = useState(true);
-  const [hasDemoData, setHasDemoData] = useState(false);
+  const [hasDemoFallback, setHasDemoFallback] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
+    function syncSession() {
+      setSession(getCurrentSession());
+    }
+    window.addEventListener("campusbite-auth-change", syncSession);
+    return () => window.removeEventListener("campusbite-auth-change", syncSession);
+  }, []);
+
+  useEffect(() => {
+    if (!session?.token) return undefined;
     let active = true;
 
     async function loadDashboard() {
@@ -55,14 +67,13 @@ export default function StudentDashboard() {
         setFoods(foodsRes.items);
         setRestaurants(restRes.items);
         setTimetable(timetableRes.timetable);
-        setHasDemoData(
+        setHasDemoFallback(
           profileRes.source !== "api" ||
             foodsRes.source !== "api" ||
-            restRes.source !== "api" ||
-            timetableRes.source !== "api"
+            restRes.source !== "api"
         );
 
-        // Attempt live CampusCravings fetch from existing starter backend
+        // Attempt live CampusCravings fetch from backend
         try {
           const cravingsData = await getCuisineRequests(profileRes.profile.campus);
           if (!active) return;
@@ -86,7 +97,12 @@ export default function StudentDashboard() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [session?.token]);
+
+  const cuisineOptions = useMemo(
+    () => buildAvailableCuisines(foods, restaurants),
+    [foods, restaurants]
+  );
 
   const usualBudget = Number(profile?.usualBudget ?? 150);
   const preferredCuisines = profile?.preferredCuisines || [];
@@ -175,6 +191,19 @@ export default function StudentDashboard() {
     navigate(q ? `/discover?q=${encodeURIComponent(q)}` : "/discover");
   }
 
+  if (!session?.token) {
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{
+          from: "/dashboard",
+          authNotice: "Please log in to view your personalized student dashboard."
+        }}
+      />
+    );
+  }
+
   if (isLoading) {
     return (
       <section className="cb-page-section">
@@ -241,11 +270,10 @@ export default function StudentDashboard() {
           </div>
         </div>
 
-        {hasDemoData && (
+        {hasDemoFallback && (
           <div className="cb-demo-banner" role="status">
-            <strong>Demonstration Data Active:</strong> Some food, restaurant, or timetable
-            APIs from Developers 2 &amp; 3 are not connected yet, so clearly labelled demo
-            campus records are shown below alongside your saved preferences.
+            <strong>Fallback Preview Mode:</strong> One or more core backend endpoints could
+            not be reached, so demonstration campus records are shown below.
           </div>
         )}
 
@@ -275,7 +303,7 @@ export default function StudentDashboard() {
           </div>
 
           <div className="cb-cuisine-strip">
-            {["All", ...CUISINE_OPTIONS].map((cuisine) => (
+            {["All", ...cuisineOptions].map((cuisine) => (
               <button
                 key={cuisine}
                 type="button"

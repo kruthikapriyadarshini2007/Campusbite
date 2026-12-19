@@ -1,5 +1,6 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 const AUTH_STORAGE_KEY = "campusbite_auth";
+const PROFILE_PREVIEW_KEY = "campusbite_profile_preview";
 
 /**
  * Retrieve stored session metadata (token and student profile) if present.
@@ -21,19 +22,22 @@ export function saveStoredSession(session) {
 }
 
 /**
- * Clear stored authentication session.
+ * Clear stored authentication session and local preview cache.
  */
 export function clearStoredSession() {
   localStorage.removeItem(AUTH_STORAGE_KEY);
+  localStorage.removeItem(PROFILE_PREVIEW_KEY);
 }
 
 /**
  * Shared HTTP request wrapper for CampusBite backend APIs.
- * Preserves error messages from JSON payloads and attaches Bearer token when available.
+ * Preserves error messages from JSON payloads, attaches Bearer token when available,
+ * and clears expired/invalid sessions automatically on 401 responses.
  */
 export async function apiRequest(path, options = {}) {
   const session = getStoredSession();
-  const authHeader = session?.token ? { Authorization: `Bearer ${session.token}` } : {};
+  const hasToken = Boolean(session?.token);
+  const authHeader = hasToken ? { Authorization: `Bearer ${session.token}` } : {};
 
   let response;
   try {
@@ -51,7 +55,15 @@ export async function apiRequest(path, options = {}) {
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(data.message || `Request failed (${response.status})`);
+    if (response.status === 401 && hasToken) {
+      clearStoredSession();
+      window.dispatchEvent(new Event("campusbite-auth-change"));
+    }
+    const error = new Error(
+      response.status === 401 && hasToken
+        ? data.message || "Your session has expired. Please log in again."
+        : data.message || `Request failed (${response.status})`
+    );
     error.status = response.status;
     error.data = data;
     throw error;
@@ -75,14 +87,13 @@ export function createCuisineRequest(payload) {
   });
 }
 
-export function voteForCuisineRequest(requestId, studentId) {
+export function voteForCuisineRequest(requestId) {
   return apiRequest(`/cuisines/${requestId}/vote`, {
-    method: "POST",
-    body: JSON.stringify({ studentId })
+    method: "POST"
   });
 }
 
 export function getDemandAnalytics(campus) {
   const query = campus ? `?campus=${encodeURIComponent(campus)}` : "";
-  return apiRequest(`/cuisines/analytics/summary${query}`);
+  return apiRequest(`/demand/analytics${query}`);
 }

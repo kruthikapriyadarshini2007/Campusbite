@@ -1,16 +1,25 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { loginStudent } from "../services/authService.js";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { getCurrentSession, loginStudent } from "../services/authService.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const existingSession = getCurrentSession();
+  const redirectTarget = location.state?.from || "/dashboard";
+  const authNotice = location.state?.authNotice || "";
+
   const [form, setForm] = useState({ email: "", password: "" });
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [apiError, setApiError] = useState("");
+
+  if (existingSession?.token) {
+    return <Navigate to={redirectTarget} replace />;
+  }
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -53,7 +62,7 @@ export default function Login() {
     setIsSubmitting(true);
     try {
       await loginStudent(form);
-      navigate("/dashboard");
+      navigate(redirectTarget, { replace: true });
     } catch (error) {
       setApiError(
         error.message || "Invalid credentials or server unavailable. Please try again."
@@ -102,6 +111,12 @@ export default function Login() {
               <h2>Log in to your account</h2>
               <p>Use your registered college email and password.</p>
             </div>
+
+            {authNotice && !apiError && (
+              <div className="cb-demo-banner" role="status">
+                {authNotice}
+              </div>
+            )}
 
             {apiError && (
               <div className="cb-alert cb-alert-error" role="alert">

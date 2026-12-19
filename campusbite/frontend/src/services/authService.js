@@ -7,7 +7,7 @@ import {
 import { clearLocalPreviewProfile } from "./profileService.js";
 
 /**
- * Register a new student account via Developer 2's /api/auth/signup endpoint.
+ * Register a new student account via Developer 2's POST /api/auth/signup endpoint.
  * Returns only confirmed server responses; never fakes registration.
  */
 export async function signupStudent(payload) {
@@ -26,7 +26,7 @@ export async function signupStudent(payload) {
 }
 
 /**
- * Authenticate a student via Developer 2's /api/auth/login endpoint.
+ * Authenticate a student via Developer 2's POST /api/auth/login endpoint.
  * Persists session only after receiving a valid server confirmation.
  */
 export async function loginStudent({ email, password }) {
@@ -41,14 +41,29 @@ export async function loginStudent({ email, password }) {
   const student = data.student || data.user || null;
   const token = data.token || data.accessToken || null;
 
-  if (!student && !token) {
+  if (!student || !token) {
     throw new Error("Unexpected login response from server. Please contact the backend team.");
   }
 
+  clearLocalPreviewProfile();
   const session = { token, student };
   saveStoredSession(session);
   window.dispatchEvent(new Event("campusbite-auth-change"));
   return session;
+}
+
+/**
+ * Fetch the currently authenticated student from GET /api/auth/me.
+ */
+export async function fetchAuthenticatedStudent() {
+  const data = await apiRequest("/auth/me");
+  const student = data.student || data;
+  const session = getStoredSession();
+  if (session?.token && student) {
+    saveStoredSession({ token: session.token, student });
+    window.dispatchEvent(new Event("campusbite-auth-change"));
+  }
+  return student;
 }
 
 /**
@@ -61,8 +76,10 @@ export function logoutStudent() {
 }
 
 /**
- * Read current student session if logged in.
+ * Read current student session if logged in with a valid token.
  */
 export function getCurrentSession() {
-  return getStoredSession();
+  const session = getStoredSession();
+  if (!session?.token) return null;
+  return session;
 }

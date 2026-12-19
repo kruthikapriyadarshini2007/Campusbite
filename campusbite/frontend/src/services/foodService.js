@@ -1,9 +1,19 @@
-import { apiRequest } from "./api.js";
+import chickenTikkaBowlImg from "../assets/chicken-tikka-bowl.jpg";
+import idliSambarImg from "../assets/idli-sambar.jpg";
+import masalaDosaImg from "../assets/masala-dosa.jpg";
+import paneerBowlImg from "../assets/paneer-bowl.jpg";
+import punuguluChaiImg from "../assets/punugulu-chai.jpg";
+import quinoaChickpeaBowlImg from "../assets/quinoa-chickpea-bowl.jpg";
+import schezwanFriedRiceImg from "../assets/schezwan-fried-rice.jpg";
+import vegBurgerFriesImg from "../assets/veg-burger-fries.jpg";
+import vegHakkaNoodlesImg from "../assets/veg-hakka-noodles.jpg";
 import {
   DEMO_FOODS,
   DEMO_RESTAURANTS,
   DEMO_TIMETABLE
 } from "../data/demoCampusData.js";
+import { CUISINE_OPTIONS } from "./profileService.js";
+import { apiRequest } from "./api.js";
 
 function buildQuery(params = {}) {
   const search = new URLSearchParams();
@@ -27,14 +37,89 @@ function extractItems(data, keys) {
   return [];
 }
 
+function matchFoodPhoto(food) {
+  if (food.image) return food.image;
+  if (food.imageUrl && String(food.imageUrl).trim()) return food.imageUrl.trim();
+
+  const name = String(food.name || "").toLowerCase();
+  if (name.includes("dosa")) return masalaDosaImg;
+  if (name.includes("idli")) return idliSambarImg;
+  if (name.includes("noodle")) return vegHakkaNoodlesImg;
+  if (name.includes("fried rice") || name.includes("biryani")) return schezwanFriedRiceImg;
+  if (name.includes("paneer") || name.includes("meals")) return paneerBowlImg;
+  if (name.includes("chicken") || name.includes("shawarma")) return chickenTikkaBowlImg;
+  if (name.includes("roll") || name.includes("sandwich") || name.includes("burger")) return vegBurgerFriesImg;
+  if (name.includes("coffee") || name.includes("shake") || name.includes("chai") || name.includes("punugulu")) {
+    return punuguluChaiImg;
+  }
+  if (name.includes("manchurian") || name.includes("quinoa") || name.includes("salad")) {
+    return quinoaChickpeaBowlImg;
+  }
+  return null;
+}
+
+function normalizeFoodItem(food) {
+  return {
+    ...food,
+    image: matchFoodPhoto(food),
+    prepTimeMinutes: food.prepTimeMinutes ?? food.preparationTimeMins ?? null
+  };
+}
+
+function normalizeRestaurantItem(restaurant) {
+  let fallbackImage = restaurant.image || restaurant.imageUrl || null;
+  if (!fallbackImage) {
+    const cuisines = (restaurant.cuisines || []).join(" ").toLowerCase();
+    if (cuisines.includes("south indian")) fallbackImage = masalaDosaImg;
+    else if (cuisines.includes("chinese")) fallbackImage = vegHakkaNoodlesImg;
+    else if (cuisines.includes("north indian") || cuisines.includes("biryani")) fallbackImage = paneerBowlImg;
+    else if (cuisines.includes("fast food")) fallbackImage = vegBurgerFriesImg;
+    else fallbackImage = quinoaChickpeaBowlImg;
+  }
+
+  return {
+    ...restaurant,
+    image: fallbackImage,
+    priceInfo: restaurant.priceInfo || restaurant.location || restaurant.address || null
+  };
+}
+
+/**
+ * Derive available cuisine list dynamically from live foods/restaurants plus core defaults.
+ */
+export function buildAvailableCuisines(foods = [], restaurants = []) {
+  const seen = new Set(CUISINE_OPTIONS);
+  const combined = [...CUISINE_OPTIONS];
+
+  foods.forEach((food) => {
+    const c = food?.cuisine?.trim();
+    if (c && !seen.has(c)) {
+      seen.add(c);
+      combined.push(c);
+    }
+  });
+
+  restaurants.forEach((rest) => {
+    (rest?.cuisines || []).forEach((raw) => {
+      const c = raw?.trim();
+      if (c && !seen.has(c)) {
+        seen.add(c);
+        combined.push(c);
+      }
+    });
+  });
+
+  return combined;
+}
+
 /**
  * Fetch food items from Developer 2's GET /api/food endpoint.
- * Falls back to clearly marked demonstration data when backend endpoint is unavailable.
+ * Falls back to clearly marked demonstration data only when backend is unreachable or 404.
  */
 export async function getFoods(filters = {}) {
   try {
-    const data = await apiRequest(`/food${buildQuery(filters)}`);
-    const items = extractItems(data, ["foods", "items", "data"]);
+    const data = await apiRequest(`/food${buildQuery({ limit: 100, ...filters })}`);
+    const items = extractItems(data, ["foods", "items", "data"]).map(normalizeFoodItem);
     return { items, source: "api" };
   } catch (error) {
     if (!error.status || error.status === 404) {
@@ -45,34 +130,38 @@ export async function getFoods(filters = {}) {
 }
 
 /**
- * Fetch budget-filtered food items via GET /api/food/budget (or GET /api/food?maxPrice=...).
- * Enforces strict maxPrice filtering on fallback demo data so meals above budget never appear.
+ * Fetch budget-filtered food items via Developer 2's GET /api/food endpoint.
+ * Maps vegetarian filter to backend `veg=true` so both vegetarian and vegan items match.
  */
 export async function getFoodsByBudget({ maxPrice, cuisine, dietaryType } = {}) {
-  const query = buildQuery({ maxPrice, cuisine, dietaryType });
+  const params = { limit: 100 };
+  if (maxPrice !== undefined && maxPrice !== "") params.maxPrice = maxPrice;
+  if (cuisine && cuisine !== "All") params.cuisine = cuisine;
+  if (dietaryType === "vegetarian") {
+    params.veg = "true";
+  } else if (dietaryType && dietaryType !== "all") {
+    params.dietaryType = dietaryType;
+  }
+
   try {
-    const data = await apiRequest(`/food/budget${query}`);
-    const items = extractItems(data, ["foods", "items", "data"]);
+    const data = await apiRequest(`/food${buildQuery(params)}`);
+    const items = extractItems(data, ["foods", "items", "data"]).map(normalizeFoodItem);
     return { items, source: "api" };
   } catch (error) {
     if (!error.status || error.status === 404) {
-      try {
-        const fallbackData = await apiRequest(`/food${query}`);
-        const items = extractItems(fallbackData, ["foods", "items", "data"]);
-        return { items, source: "api" };
-      } catch (innerError) {
-        if (!innerError.status || innerError.status === 404) {
-          const cap = maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : Infinity;
-          const items = DEMO_FOODS.filter((food) => {
-            const withinPrice = Number.isFinite(cap) ? Number(food.price) <= cap : true;
-            const matchesCuisine = !cuisine || cuisine === "All" || food.cuisine === cuisine;
-            const matchesDiet = !dietaryType || dietaryType === "all" || food.dietaryType === dietaryType;
-            return withinPrice && matchesCuisine && matchesDiet;
-          });
-          return { items, source: "demo" };
-        }
-        throw innerError;
-      }
+      const cap = maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : Infinity;
+      const items = DEMO_FOODS.filter((food) => {
+        const withinPrice = Number.isFinite(cap) ? Number(food.price) <= cap : true;
+        const matchesCuisine = !cuisine || cuisine === "All" || food.cuisine === cuisine;
+        const matchesDiet =
+          !dietaryType ||
+          dietaryType === "all" ||
+          (dietaryType === "vegetarian"
+            ? food.dietaryType === "vegetarian" || food.dietaryType === "vegan"
+            : food.dietaryType === dietaryType);
+        return withinPrice && matchesCuisine && matchesDiet;
+      });
+      return { items, source: "demo" };
     }
     throw error;
   }
@@ -80,12 +169,12 @@ export async function getFoodsByBudget({ maxPrice, cuisine, dietaryType } = {}) 
 
 /**
  * Fetch restaurants from Developer 2's GET /api/restaurants endpoint.
- * Falls back to clearly marked demonstration data when backend endpoint is unavailable.
+ * Falls back to clearly marked demonstration data only when backend is unreachable or 404.
  */
 export async function getRestaurants(filters = {}) {
   try {
-    const data = await apiRequest(`/restaurants${buildQuery(filters)}`);
-    const items = extractItems(data, ["restaurants", "items", "data"]);
+    const data = await apiRequest(`/restaurants${buildQuery({ limit: 100, ...filters })}`);
+    const items = extractItems(data, ["restaurants", "items", "data"]).map(normalizeRestaurantItem);
     return { items, source: "api" };
   } catch (error) {
     if (!error.status || error.status === 404) {
@@ -96,8 +185,8 @@ export async function getRestaurants(filters = {}) {
 }
 
 /**
- * Fetch timetable break recommendations from Developer 2 + 3's GET /api/timetable/recommendations endpoint.
- * Does not fabricate timetable backend logic; uses clearly marked demo data when unavailable.
+ * Fetch timetable break recommendations from GET /api/timetable/recommendations when available.
+ * Uses clearly marked demo timetable preview when timetable backend route is not yet implemented.
  */
 export async function getTimetableRecommendations() {
   try {
@@ -112,15 +201,15 @@ export async function getTimetableRecommendations() {
 }
 
 /**
- * Check whether the backend exposes an agreed Swiggy MCP proxy endpoint.
- * Never invents MCP tool names, credentials, or fabricated MCP responses.
+ * Check Swiggy MCP availability via Developer 2's GET /api/integrations/swiggy/status endpoint.
  */
 export async function checkSwiggyMcpStatus() {
   try {
-    const data = await apiRequest("/mcp/status");
+    const data = await apiRequest("/integrations/swiggy/status");
+    const integration = data?.integration || data;
     return {
-      available: Boolean(data?.available ?? data?.connected ?? true),
-      details: data,
+      available: Boolean(integration?.liveAvailable),
+      details: integration,
       source: "api"
     };
   } catch {

@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import BudgetFilter from "../components/BudgetFilter.jsx";
 import DetailModal from "../components/DetailModal.jsx";
 import FoodCard from "../components/FoodCard.jsx";
-import { getFoodsByBudget } from "../services/foodService.js";
+import { getCurrentSession } from "../services/authService.js";
+import { buildAvailableCuisines, getFoodsByBudget } from "../services/foodService.js";
 import { CUISINE_OPTIONS, getStudentProfile } from "../services/profileService.js";
 import {
   DIET_FILTER_OPTIONS,
@@ -36,6 +37,7 @@ export default function BudgetFinder() {
   const [sortBy, setSortBy] = useState("price-asc");
 
   const [foods, setFoods] = useState([]);
+  const [cuisineOptions, setCuisineOptions] = useState(CUISINE_OPTIONS);
   const [dataSource, setDataSource] = useState("loading");
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -53,6 +55,14 @@ export default function BudgetFinder() {
         dietaryType: dietValue !== "all" ? dietValue : undefined
       });
       setFoods(res.items);
+      if (cuisineValue === "All" && (!budgetValue || budgetValue === "")) {
+        setCuisineOptions(buildAvailableCuisines(res.items));
+      } else {
+        setCuisineOptions((prev) => {
+          const merged = new Set([...prev, ...buildAvailableCuisines(res.items)]);
+          return Array.from(merged);
+        });
+      }
       setDataSource(res.source);
     } catch (error) {
       setErrorMessage(error.message || "Could not load budget-friendly meals.");
@@ -67,14 +77,16 @@ export default function BudgetFinder() {
 
     async function initialize() {
       let initialBudget = "150";
-      try {
-        const profileRes = await getStudentProfile();
-        if (!active) return;
-        if (profileRes.profile?.usualBudget !== undefined && profileRes.profile?.usualBudget !== null) {
-          initialBudget = String(profileRes.profile.usualBudget);
+      if (getCurrentSession()?.token) {
+        try {
+          const profileRes = await getStudentProfile();
+          if (!active) return;
+          if (profileRes.profile?.usualBudget !== undefined && profileRes.profile?.usualBudget !== null) {
+            initialBudget = String(profileRes.profile.usualBudget);
+          }
+        } catch {
+          // Keep default 150 if profile fails
         }
-      } catch {
-        // Keep default 150 if profile fails
       }
 
       if (!active) return;
@@ -177,9 +189,9 @@ export default function BudgetFinder() {
 
         {dataSource === "demo" && (
           <div className="cb-demo-banner" role="status">
-            <strong>Demonstration Preview Data:</strong> Budget API (
-            <code>GET /api/food/budget</code>) is pending Developer 2 integration. Strict
-            price-cap filtering is active on clearly labelled campus demo items.
+            <strong>Fallback Preview Data:</strong> Food discovery API (
+            <code>GET /api/food</code>) could not be reached. Strict price-cap filtering is
+            active on clearly labelled campus demo items.
           </div>
         )}
 
@@ -231,7 +243,7 @@ export default function BudgetFinder() {
             <div className="cb-filter-group">
               <span className="cb-label">Filter by Cuisine</span>
               <div className="cb-choice-grid">
-                {["All", ...CUISINE_OPTIONS].map((cuisine) => {
+                {["All", ...cuisineOptions].map((cuisine) => {
                   const isSelected = selectedCuisine === cuisine;
                   return (
                     <button

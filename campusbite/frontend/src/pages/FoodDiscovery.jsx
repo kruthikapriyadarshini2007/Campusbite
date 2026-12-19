@@ -5,11 +5,11 @@ import DetailModal from "../components/DetailModal.jsx";
 import FoodCard from "../components/FoodCard.jsx";
 import RestaurantCard from "../components/RestaurantCard.jsx";
 import {
+  buildAvailableCuisines,
   checkSwiggyMcpStatus,
   getFoods,
   getRestaurants
 } from "../services/foodService.js";
-import { CUISINE_OPTIONS } from "../services/profileService.js";
 import {
   DIET_FILTER_OPTIONS,
   filterFoods,
@@ -27,30 +27,34 @@ const VIEW_TABS = [
 export default function FoodDiscovery() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") || "");
-  const [selectedCuisine, setSelectedCuisine] = useState(() => {
-    const param = searchParams.get("cuisine");
-    return param && CUISINE_OPTIONS.includes(param) ? param : "All";
-  });
+  const [selectedCuisine, setSelectedCuisine] = useState(
+    () => searchParams.get("cuisine") || "All"
+  );
   const [dietFilter, setDietFilter] = useState("all");
   const [maxPrice, setMaxPrice] = useState("");
   const [viewMode, setViewMode] = useState("all");
+
+  const [foods, setFoods] = useState([]);
+  const [restaurants, setRestaurants] = useState([]);
+  const [dataSource, setDataSource] = useState("loading");
+  const [mcpStatus, setMcpStatus] = useState({ checked: false, available: false, details: null });
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [detailModal, setDetailModal] = useState({ item: null, type: "food" });
+
+  const cuisineOptions = useMemo(
+    () => buildAvailableCuisines(foods, restaurants),
+    [foods, restaurants]
+  );
 
   useEffect(() => {
     const urlQuery = searchParams.get("q") || "";
     const urlCuisine = searchParams.get("cuisine");
     setSearchQuery(urlQuery);
     setSelectedCuisine(
-      urlCuisine && CUISINE_OPTIONS.includes(urlCuisine) ? urlCuisine : "All"
+      urlCuisine && cuisineOptions.includes(urlCuisine) ? urlCuisine : "All"
     );
-  }, [searchParams]);
-
-  const [foods, setFoods] = useState([]);
-  const [restaurants, setRestaurants] = useState([]);
-  const [dataSource, setDataSource] = useState("loading");
-  const [mcpStatus, setMcpStatus] = useState({ checked: false, available: false });
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [detailModal, setDetailModal] = useState({ item: null, type: "food" });
+  }, [searchParams, cuisineOptions]);
 
   const loadDiscoveryData = useCallback(async () => {
     setIsLoading(true);
@@ -64,7 +68,11 @@ export default function FoodDiscovery() {
       setFoods(foodsRes.items);
       setRestaurants(restRes.items);
       setDataSource(foodsRes.source === "api" && restRes.source === "api" ? "api" : "demo");
-      setMcpStatus({ checked: true, available: mcpRes.available });
+      setMcpStatus({
+        checked: true,
+        available: mcpRes.available,
+        details: mcpRes.details
+      });
     } catch (error) {
       setErrorMessage(error.message || "Unable to load campus food discovery data.");
     } finally {
@@ -162,9 +170,10 @@ export default function FoodDiscovery() {
         {mcpStatus.checked && !mcpStatus.available && (
           <div className="cb-mcp-status-bar" role="status">
             <div>
-              <strong>Swiggy MCP Integration:</strong> Waiting for backend MCP proxy (
-              <code>/api/mcp/status</code>). Fallback campus demonstration catalog is active—no
-              live Swiggy restaurant claims or credentials are exposed in frontend code.
+              <strong>Swiggy MCP Integration:</strong>{" "}
+              {mcpStatus.details?.mode === "unavailable_using_local_fallback"
+                ? "Live Swiggy MCP OAuth 2.1 is unconfigured on backend — displaying CampusBite database records instead."
+                : "Live Swiggy MCP service is unavailable — using fallback campus catalog."}
             </div>
             <Link to="/campus-cravings" className="cb-feature-link">
               Report Missing Cuisine →
@@ -205,7 +214,7 @@ export default function FoodDiscovery() {
           <div className="cb-filter-group">
             <span className="cb-label">Cuisine</span>
             <div className="cb-choice-grid">
-              {["All", ...CUISINE_OPTIONS].map((cuisine) => {
+              {["All", ...cuisineOptions].map((cuisine) => {
                 const isSelected = selectedCuisine === cuisine;
                 return (
                   <button

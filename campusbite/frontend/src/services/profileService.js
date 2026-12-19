@@ -65,18 +65,25 @@ export function buildFallbackProfile() {
       localOverrides.usualBudget ??
       student.usualBudget ??
       150,
-    isAuthenticated: Boolean(session)
+    isAuthenticated: Boolean(session?.token)
   };
 }
 
 /**
- * Fetch student profile from Developer 2's /api/students/me endpoint.
- * Falls back to session/preview preferences when the backend endpoint is unavailable.
+ * Fetch student profile from Developer 2's GET /api/students/me endpoint.
+ * Preserves 401 errors so expired/invalid sessions redirect to login.
+ * Falls back to local preview only if the backend server is unreachable or endpoint is 404.
  */
 export async function getStudentProfile() {
   try {
     const data = await apiRequest("/students/me");
     const student = data.student || data;
+
+    const session = getStoredSession();
+    if (session?.token) {
+      saveStoredSession({ token: session.token, student });
+    }
+
     return {
       profile: {
         ...buildFallbackProfile(),
@@ -86,7 +93,10 @@ export async function getStudentProfile() {
       source: "api"
     };
   } catch (error) {
-    if (!error.status || error.status === 404 || error.status === 401) {
+    if (error.status === 401) {
+      throw error;
+    }
+    if (!error.status || error.status === 404) {
       return {
         profile: buildFallbackProfile(),
         source: "demo"
@@ -98,7 +108,7 @@ export async function getStudentProfile() {
 
 /**
  * Update student preferences via PUT /api/students/me.
- * Uses local preview storage only when backend endpoint is not connected yet.
+ * Re-throws 401/400 validation errors; falls back locally only if backend is unreachable.
  */
 export async function updateStudentProfile(updates) {
   const payload = {
@@ -115,28 +125,31 @@ export async function updateStudentProfile(updates) {
     const updatedStudent = data.student || data;
 
     const session = getStoredSession();
-    if (session) {
+    if (session?.token) {
       saveStoredSession({
-        ...session,
+        token: session.token,
         student: { ...session.student, ...updatedStudent }
       });
       window.dispatchEvent(new Event("campusbite-auth-change"));
     }
 
     return {
-      profile: { ...buildFallbackProfile(), ...updatedStudent },
+      profile: { ...buildFallbackProfile(), ...updatedStudent, isAuthenticated: true },
       source: "api",
       message: data.message || "Profile preferences saved to your CampusBite account."
     };
   } catch (error) {
-    if (!error.status || error.status === 404 || error.status === 401) {
+    if (error.status === 401) {
+      throw error;
+    }
+    if (!error.status || error.status === 404) {
       const merged = { ...buildFallbackProfile(), ...payload };
       saveLocalPreviewProfile(merged);
       return {
         profile: merged,
         source: "local-preview",
         message:
-          "Profile API (/api/students/me) is not connected yet — preferences saved locally in browser preview for dashboard personalization."
+          "Backend server is unreachable — preferences saved locally in browser preview."
       };
     }
     throw error;

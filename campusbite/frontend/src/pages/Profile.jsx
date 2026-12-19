@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
+import { getCurrentSession } from "../services/authService.js";
 import {
   BUDGET_OPTIONS,
   CUISINE_OPTIONS,
@@ -16,6 +17,7 @@ function getBudgetOptionLabel(budgetAmount) {
 }
 
 export default function Profile() {
+  const [session, setSession] = useState(() => getCurrentSession());
   const [profile, setProfile] = useState(null);
   const [preferredCuisines, setPreferredCuisines] = useState([]);
   const [dietaryPreference, setDietaryPreference] = useState("vegetarian");
@@ -27,6 +29,15 @@ export default function Profile() {
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
+    function syncSession() {
+      setSession(getCurrentSession());
+    }
+    window.addEventListener("campusbite-auth-change", syncSession);
+    return () => window.removeEventListener("campusbite-auth-change", syncSession);
+  }, []);
+
+  useEffect(() => {
+    if (!session?.token) return undefined;
     let active = true;
     async function loadProfile() {
       setIsLoading(true);
@@ -50,7 +61,20 @@ export default function Profile() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [session?.token]);
+
+  if (!session?.token) {
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{
+          from: "/profile",
+          authNotice: "Please log in to view and update your student profile."
+        }}
+      />
+    );
+  }
 
   function toggleCuisine(cuisine) {
     setSaveFeedback(null);
