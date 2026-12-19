@@ -64,7 +64,7 @@ function normalizeCampus(campus) {
 
 /**
  * Shared HTTP request wrapper for CampusBite backend APIs.
- * Attaches Bearer token when available, preserves AbortError for cancellations,
+ * Attaches Bearer token when available, preserves backend error payloads and AbortError for cancellations,
  * and clears expired/invalid sessions automatically on 401 responses.
  */
 export async function apiRequest(path, options = {}) {
@@ -282,7 +282,7 @@ export async function getAllCuisineRequests(campus, options = {}) {
 }
 
 export function createCuisineRequest(payload) {
-  return apiRequest("/cuisines", {
+  return apiRequest("/cuisines/request", {
     method: "POST",
     body: JSON.stringify(payload)
   });
