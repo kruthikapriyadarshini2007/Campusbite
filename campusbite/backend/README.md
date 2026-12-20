@@ -20,7 +20,7 @@ Node.js + Express + MongoDB Atlas REST API for **CampusBite** (*Discover what yo
    - `MONGODB_URI` — MongoDB Atlas connection string
    - `CLIENT_URL` — Allowed CORS origin(s), comma-separated (default `http://localhost:5173`)
    - `NODE_ENV` — `development` or `production`
-   - `JWT_SECRET` — Secret key for signing student JWT tokens (required in `production`; dev fallback is used in non-production if unset)
+   - `JWT_SECRET` — Secret key for signing student JWT tokens (required in all environments)
    - `JWT_EXPIRES_IN` — JWT expiration window (default `7d`)
    - `SWIGGY_MCP_URL` — Optional Swiggy MCP endpoint (`https://mcp.swiggy.com/food`)
    - `SWIGGY_ACCESS_TOKEN` — Optional user-scoped OAuth 2.1 Bearer token for Swiggy MCP
