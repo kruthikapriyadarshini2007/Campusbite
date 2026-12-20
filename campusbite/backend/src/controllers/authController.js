@@ -18,7 +18,7 @@ export const signup = asyncHandler(async (req, res) => {
     preferredCuisines,
     dietaryPreference,
     usualBudget
-  } = req.body;
+  } = req.body || {};
 
   if (!name || typeof name !== "string" || !name.trim()) {
     throw new ApiError(400, "Student name is required.");
@@ -72,7 +72,7 @@ export const signup = asyncHandler(async (req, res) => {
 });
 
 export const login = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body || {};
 
   if (!email || typeof email !== "string" || !password || typeof password !== "string") {
     throw new ApiError(400, "Email and password are required.");

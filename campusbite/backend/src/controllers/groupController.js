@@ -124,7 +124,8 @@ function isFoodCompatibleWithDietary(foodDietaryType, studentDietaryPreference) 
 }
 
 export const createGroup = asyncHandler(async (req, res) => {
-  const { name, campus, mealTime } = req.body;
+  const body = req.body || {};
+  const { name, campus, mealTime } = body;
 
   if (!name || typeof name !== "string" || !name.trim()) {
     throw new ApiError(400, "Group name is required.");
@@ -135,7 +136,7 @@ export const createGroup = asyncHandler(async (req, res) => {
     : (req.student.campus || "SR University");
 
   const inviteCode = await generateUniqueInviteCode();
-  const creatorPreference = buildPreferenceEntry(req.student, req.body);
+  const creatorPreference = buildPreferenceEntry(req.student, body);
 
   const group = new Group({
     name: name.trim(),
@@ -273,8 +274,9 @@ export const updateGroupPreferences = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Cannot update preferences for a closed group.");
   }
 
+  const body = req.body || {};
   const hasAnyUpdate = ["budget", "preferredCuisines", "dietaryPreference", "note"].some(
-    (key) => req.body[key] !== undefined
+    (key) => body[key] !== undefined
   );
   if (!hasAnyUpdate) {
     throw new ApiError(
@@ -291,29 +293,29 @@ export const updateGroupPreferences = asyncHandler(async (req, res) => {
     ? group.memberPreferences[existingIndex]
     : buildPreferenceEntry(req.student, {});
 
-  if (req.body.budget !== undefined) {
-    current.budget = parseNonNegativeNumber(req.body.budget, "budget");
+  if (body.budget !== undefined) {
+    current.budget = parseNonNegativeNumber(body.budget, "budget");
   }
-  if (req.body.preferredCuisines !== undefined) {
+  if (body.preferredCuisines !== undefined) {
     current.preferredCuisines = sanitizeStringArray(
-      req.body.preferredCuisines,
+      body.preferredCuisines,
       "preferredCuisines"
     );
   }
-  if (req.body.dietaryPreference !== undefined) {
-    if (!DIETARY_ENUM.includes(req.body.dietaryPreference)) {
+  if (body.dietaryPreference !== undefined) {
+    if (!DIETARY_ENUM.includes(body.dietaryPreference)) {
       throw new ApiError(
         400,
         `dietaryPreference must be one of: ${DIETARY_ENUM.join(", ")}.`
       );
     }
-    current.dietaryPreference = req.body.dietaryPreference;
+    current.dietaryPreference = body.dietaryPreference;
   }
-  if (req.body.note !== undefined) {
-    if (typeof req.body.note !== "string") {
+  if (body.note !== undefined) {
+    if (typeof body.note !== "string") {
       throw new ApiError(400, "note must be a string.");
     }
-    current.note = req.body.note.trim().slice(0, 200);
+    current.note = body.note.trim().slice(0, 200);
   }
 
   if (existingIndex < 0) {

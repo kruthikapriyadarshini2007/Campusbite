@@ -13,48 +13,53 @@ export const getMyProfile = asyncHandler(async (req, res) => {
 });
 
 export const updateMyProfile = asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  if (Object.keys(body).length === 0) {
+    throw new ApiError(400, "Provide at least one profile field to update.");
+  }
+
   const allowedUpdates = {};
 
-  if (req.body.name !== undefined) {
-    if (typeof req.body.name !== "string" || !req.body.name.trim()) {
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || !body.name.trim()) {
       throw new ApiError(400, "name must be a non-empty string.");
     }
-    allowedUpdates.name = req.body.name.trim();
+    allowedUpdates.name = body.name.trim();
   }
 
-  if (req.body.college !== undefined) {
-    if (typeof req.body.college !== "string" || !req.body.college.trim()) {
+  if (body.college !== undefined) {
+    if (typeof body.college !== "string" || !body.college.trim()) {
       throw new ApiError(400, "college must be a non-empty string.");
     }
-    allowedUpdates.college = req.body.college.trim();
+    allowedUpdates.college = body.college.trim();
   }
 
-  if (req.body.campus !== undefined) {
-    if (typeof req.body.campus !== "string" || !req.body.campus.trim()) {
+  if (body.campus !== undefined) {
+    if (typeof body.campus !== "string" || !body.campus.trim()) {
       throw new ApiError(400, "campus must be a non-empty string.");
     }
-    allowedUpdates.campus = req.body.campus.trim();
+    allowedUpdates.campus = body.campus.trim();
   }
 
-  if (req.body.preferredCuisines !== undefined) {
+  if (body.preferredCuisines !== undefined) {
     allowedUpdates.preferredCuisines = sanitizeStringArray(
-      req.body.preferredCuisines,
+      body.preferredCuisines,
       "preferredCuisines"
     );
   }
 
-  if (req.body.dietaryPreference !== undefined) {
-    if (!DIETARY_ENUM.includes(req.body.dietaryPreference)) {
+  if (body.dietaryPreference !== undefined) {
+    if (!DIETARY_ENUM.includes(body.dietaryPreference)) {
       throw new ApiError(
         400,
         `dietaryPreference must be one of: ${DIETARY_ENUM.join(", ")}.`
       );
     }
-    allowedUpdates.dietaryPreference = req.body.dietaryPreference;
+    allowedUpdates.dietaryPreference = body.dietaryPreference;
   }
 
-  if (req.body.usualBudget !== undefined) {
-    allowedUpdates.usualBudget = parseNonNegativeNumber(req.body.usualBudget, "usualBudget");
+  if (body.usualBudget !== undefined) {
+    allowedUpdates.usualBudget = parseNonNegativeNumber(body.usualBudget, "usualBudget");
   }
 
   const updated = await Student.findByIdAndUpdate(
