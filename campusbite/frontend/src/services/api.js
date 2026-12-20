@@ -64,23 +64,28 @@ function normalizeCampus(campus) {
 
 /**
  * Shared HTTP request wrapper for CampusBite backend APIs.
- * Attaches Bearer token when available, preserves backend error payloads and AbortError for cancellations,
- * and clears expired/invalid sessions automatically on 401 responses.
+ * Attaches Bearer token only when a valid non-empty string token exists,
+ * protects Authorization from accidental custom-header overrides, preserves backend
+ * error payloads and AbortError for cancellations, and clears invalid sessions on 401.
  */
 export async function apiRequest(path, options = {}) {
   const session = getStoredSession();
-  const hasToken = Boolean(session?.token);
-  const authHeader = hasToken ? { Authorization: `Bearer ${session.token}` } : {};
+  const token = typeof session?.token === "string" ? session.token.trim() : "";
+  const hasToken = token.length > 0;
+
+  const headers = new Headers(options.headers || undefined);
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (hasToken) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
 
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...authHeader,
-        ...options.headers
-      }
+      headers
     });
   } catch (error) {
     if (error?.name === "AbortError") {
