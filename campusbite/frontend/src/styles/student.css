@@ -2160,3 +2160,242 @@
   background-color: var(--cb-orange-soft);
   color: #b85c0b;
 }
+
+/* ---------- CampusCravings Page ---------- */
+.cb-cravings-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cb-cravings-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.cb-cravings-form-card {
+  background-color: var(--cb-surface);
+  border: 1px solid var(--cb-border);
+  border-radius: var(--cb-radius-lg);
+  padding: 24px;
+  box-shadow: var(--cb-shadow-sm);
+}
+
+.cb-cravings-form-card h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--cb-navy);
+}
+
+.cb-cravings-sub {
+  margin: 0 0 18px;
+  font-size: 14px;
+  color: var(--cb-text-muted);
+}
+
+.cb-cravings-auth-box {
+  background-color: var(--cb-bg);
+  border: 1px dashed var(--cb-border);
+  border-radius: 12px;
+  padding: 18px;
+}
+
+.cb-cravings-auth-box p {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: var(--cb-text-muted);
+}
+
+.cb-quick-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cb-pill-compact {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.cb-textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+
+.cb-cravings-feed {
+  min-width: 0;
+}
+
+.cb-cravings-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cb-cravings-filter-grid .cb-select {
+  width: 100%;
+}
+
+.cb-cravings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cb-craving-card {
+  background-color: var(--cb-surface);
+  border: 1px solid var(--cb-border);
+  border-radius: var(--cb-radius-md);
+  padding: 20px;
+  box-shadow: var(--cb-shadow-sm);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cb-craving-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--cb-shadow-md);
+}
+
+.cb-craving-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.cb-craving-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cb-craving-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cb-craving-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: capitalize;
+  background-color: var(--cb-surface-muted);
+  color: var(--cb-navy);
+}
+
+.cb-craving-status.status-reviewed {
+  background-color: var(--cb-orange-soft);
+  color: #b85c0b;
+}
+
+.cb-craving-status.status-closed {
+  background-color: #f1f5f9;
+  color: #64748b;
+}
+
+.cb-craving-budget {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--cb-navy);
+}
+
+.cb-craving-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--cb-navy);
+}
+
+.cb-craving-note {
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: var(--cb-text-muted);
+}
+
+.cb-craving-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cb-text-muted);
+}
+
+.cb-craving-vote-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 116px;
+}
+
+.cb-vote-counter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background-color: var(--cb-bg);
+  border: 1px solid var(--cb-border);
+  width: 100%;
+}
+
+.cb-vote-counter strong {
+  font-size: 20px;
+  line-height: 1.1;
+  color: var(--cb-navy);
+}
+
+.cb-vote-counter span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--cb-text-muted);
+}
+
+@media (max-width: 960px) {
+  .cb-cravings-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .cb-cravings-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .cb-cravings-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cb-craving-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cb-craving-vote-col {
+    flex-direction: row;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .cb-vote-counter {
+    flex-direction: row;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+  }
+}

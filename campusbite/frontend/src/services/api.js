@@ -286,6 +286,15 @@ export async function getAllCuisineRequests(campus, options = {}) {
   };
 }
 
+export function getCuisineRequestById(requestId, options = {}) {
+  const { signal } = options || {};
+
+  return apiRequest(
+    `/cuisines/${encodeURIComponent(String(requestId))}`,
+    signal ? { signal } : {}
+  );
+}
+
 export function createCuisineRequest(payload) {
   return apiRequest("/cuisines/request", {
     method: "POST",
