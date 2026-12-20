@@ -29,47 +29,111 @@ const BUDGET_PRESETS = [
   { label: "Up to ₹250", value: "250" }
 ];
 
+const BUDGET_DEBOUNCE_MS = 350;
+
+const INITIAL_PAGINATION = {
+  total: 0,
+  page: 1,
+  totalPages: 1,
+  limit: 100,
+  hasMore: false
+};
+
 export default function BudgetFinder() {
   const [maxBudget, setMaxBudget] = useState("150");
+  const [debouncedBudget, setDebouncedBudget] = useState("150");
   const [selectedRange, setSelectedRange] = useState("all-under");
   const [selectedCuisine, setSelectedCuisine] = useState("All");
   const [dietFilter, setDietFilter] = useState("all");
   const [sortBy, setSortBy] = useState("price-asc");
 
   const [foods, setFoods] = useState([]);
+  const [pagination, setPagination] = useState(INITIAL_PAGINATION);
   const [cuisineOptions, setCuisineOptions] = useState(CUISINE_OPTIONS);
   const [dataSource, setDataSource] = useState("loading");
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [selectedFood, setSelectedFood] = useState(null);
-  const hasInitializedRef = useRef(false);
+  const [isInitialized, setIsInitialized] = useState(false);
+  const abortControllerRef = useRef(null);
+  const requestIdRef = useRef(0);
 
-  const loadBudgetMeals = useCallback(async (budgetValue, cuisineValue, dietValue) => {
-    setIsLoading(true);
-    setErrorMessage("");
-    try {
-      const parsedBudget = parseValidBudgetCap(budgetValue);
-      const res = await getFoodsByBudget({
-        maxPrice: parsedBudget !== null && !Number.isNaN(parsedBudget) ? String(parsedBudget) : undefined,
-        cuisine: cuisineValue !== "All" ? cuisineValue : undefined,
-        dietaryType: dietValue !== "all" ? dietValue : undefined
-      });
-      setFoods(res.items);
-      if (cuisineValue === "All" && (!budgetValue || budgetValue === "")) {
-        setCuisineOptions(buildAvailableCuisines(res.items));
+  const loadBudgetMeals = useCallback(
+    async ({
+      budgetValue,
+      rangeId = "all-under",
+      cuisineValue,
+      dietValue,
+      page = 1,
+      append = false
+    }) => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const requestId = ++requestIdRef.current;
+
+      if (append) {
+        setIsLoadingMore(true);
       } else {
-        setCuisineOptions((prev) => {
-          const merged = new Set([...prev, ...buildAvailableCuisines(res.items)]);
-          return Array.from(merged);
-        });
+        setIsLoading(true);
       }
-      setDataSource(res.source);
-    } catch (error) {
-      setErrorMessage(error.message || "Could not load budget-friendly meals.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      setErrorMessage("");
+
+      try {
+        const parsedBudget = parseValidBudgetCap(budgetValue);
+        const activeRangeOption = RANGE_OPTIONS.find((r) => r.id === rangeId);
+        const minPrice =
+          activeRangeOption && activeRangeOption.min > 0
+            ? String(activeRangeOption.min)
+            : undefined;
+        const maxPrice =
+          parsedBudget !== null && !Number.isNaN(parsedBudget)
+            ? String(parsedBudget)
+            : undefined;
+
+        const res = await getFoodsByBudget({
+          minPrice,
+          maxPrice,
+          cuisine: cuisineValue !== "All" ? cuisineValue : undefined,
+          dietaryType: dietValue !== "all" ? dietValue : undefined,
+          page,
+          signal: controller.signal
+        });
+
+        if (requestId !== requestIdRef.current) return;
+
+        setFoods((prev) => {
+          if (!append) return res.items;
+          const seen = new Set(prev.map((item) => item._id).filter(Boolean));
+          const nextItems = res.items.filter((item) => !item._id || !seen.has(item._id));
+          return [...prev, ...nextItems];
+        });
+        setPagination(res.pagination || INITIAL_PAGINATION);
+
+        if (cuisineValue === "All" && (!budgetValue || budgetValue === "") && !minPrice) {
+          setCuisineOptions(buildAvailableCuisines(res.items));
+        } else {
+          setCuisineOptions((prev) => {
+            const merged = new Set([...prev, ...buildAvailableCuisines(res.items)]);
+            return Array.from(merged);
+          });
+        }
+        setDataSource(res.source);
+      } catch (error) {
+        if (requestId !== requestIdRef.current || error?.name === "AbortError") {
+          return;
+        }
+        setErrorMessage(error.message || "Could not load budget-friendly meals.");
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
+        }
+      }
+    },
+    []
+  );
 
   // Single initialization flow: read saved student profile first, then fetch meals once.
   useEffect(() => {
@@ -91,15 +155,17 @@ export default function BudgetFinder() {
 
       if (!active) return;
       setMaxBudget(initialBudget);
-      hasInitializedRef.current = true;
-      await loadBudgetMeals(initialBudget, "All", "all");
+      setDebouncedBudget(initialBudget);
+      setIsInitialized(true);
     }
 
     initialize();
     return () => {
       active = false;
+      requestIdRef.current += 1;
+      abortControllerRef.current?.abort();
     };
-  }, [loadBudgetMeals]);
+  }, []);
 
   const parsedBudgetCap = parseValidBudgetCap(maxBudget);
   const isBudgetInvalid = Number.isNaN(parsedBudgetCap);
@@ -108,16 +174,36 @@ export default function BudgetFinder() {
     selectedRange === "all-under" && numericMax !== null ? getBudgetTierId(numericMax) : null;
 
   useEffect(() => {
-    if (!hasInitializedRef.current || isBudgetInvalid) return;
-    loadBudgetMeals(maxBudget, selectedCuisine, dietFilter);
-  }, [maxBudget, selectedCuisine, dietFilter, isBudgetInvalid, loadBudgetMeals]);
+    if (!isInitialized || isBudgetInvalid || maxBudget === debouncedBudget) {
+      return undefined;
+    }
+    const timerId = setTimeout(() => {
+      setDebouncedBudget(maxBudget);
+    }, BUDGET_DEBOUNCE_MS);
+    return () => clearTimeout(timerId);
+  }, [isInitialized, maxBudget, debouncedBudget, isBudgetInvalid]);
+
+  useEffect(() => {
+    if (!isInitialized || Number.isNaN(parseValidBudgetCap(debouncedBudget))) return;
+    loadBudgetMeals({
+      budgetValue: debouncedBudget,
+      rangeId: selectedRange,
+      cuisineValue: selectedCuisine,
+      dietValue: dietFilter,
+      page: 1,
+      append: false
+    });
+  }, [isInitialized, debouncedBudget, selectedRange, selectedCuisine, dietFilter, loadBudgetMeals]);
 
   function handleRangeSelect(rangeOption) {
     setSelectedRange(rangeOption.id);
     if (rangeOption.max !== null) {
-      setMaxBudget(String(rangeOption.max));
+      const nextVal = String(rangeOption.max);
+      setMaxBudget(nextVal);
+      setDebouncedBudget(nextVal);
     } else if (rangeOption.id === "above-200") {
       setMaxBudget("");
+      setDebouncedBudget("");
     }
   }
 
@@ -164,6 +250,7 @@ export default function BudgetFinder() {
 
   function resetFilters() {
     setMaxBudget("150");
+    setDebouncedBudget("150");
     setSelectedRange("all-under");
     setSelectedCuisine("All");
     setDietFilter("all");
@@ -289,7 +376,18 @@ export default function BudgetFinder() {
                 <>
                   <strong>{matchingMeals.length}</strong>{" "}
                   {matchingMeals.length === 1 ? "meal" : "meals"} matching
-                  {numericMax !== null ? ` under ₹${numericMax}` : " your selection"}
+                  {numericMax !== null
+                    ? ` under ₹${numericMax}`
+                    : selectedRange === "above-200"
+                      ? " above ₹200"
+                      : " your selection"}
+                  {dataSource === "api" && (pagination.hasMore || pagination.total > foods.length) && (
+                    <>
+                      {" "}
+                      (loaded {foods.length} of {pagination.total} API results — page{" "}
+                      {pagination.page} of {pagination.totalPages})
+                    </>
+                  )}
                 </>
               )}
             </span>
@@ -329,7 +427,16 @@ export default function BudgetFinder() {
             <button
               type="button"
               className="cb-link-btn"
-              onClick={() => loadBudgetMeals(maxBudget, selectedCuisine, dietFilter)}
+              onClick={() =>
+                loadBudgetMeals({
+                  budgetValue: debouncedBudget,
+                  rangeId: selectedRange,
+                  cuisineValue: selectedCuisine,
+                  dietValue: dietFilter,
+                  page: 1,
+                  append: false
+                })
+              }
             >
               Retry
             </button>
@@ -399,6 +506,30 @@ export default function BudgetFinder() {
                   />
                 ))}
               </div>
+
+              {dataSource === "api" && pagination.hasMore && (
+                <div className="cb-placeholder-actions" style={{ marginTop: "18px" }}>
+                  <button
+                    type="button"
+                    className="cb-btn cb-btn-secondary"
+                    disabled={isLoadingMore}
+                    onClick={() =>
+                      loadBudgetMeals({
+                        budgetValue: debouncedBudget,
+                        rangeId: selectedRange,
+                        cuisineValue: selectedCuisine,
+                        dietValue: dietFilter,
+                        page: pagination.page + 1,
+                        append: true
+                      })
+                    }
+                  >
+                    {isLoadingMore
+                      ? "Loading more meals..."
+                      : `Load More Meals (${foods.length} of ${pagination.total} loaded)`}
+                  </button>
+                </div>
+              )}
             </section>
 
             {/* Compare Meal Prices Table */}
