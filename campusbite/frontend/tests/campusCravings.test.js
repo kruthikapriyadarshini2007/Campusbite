@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import {
   createCuisineRequest,
+  getCuisineRequestById,
   getCuisineRequests,
   removeVoteForCuisineRequest,
   saveStoredSession,
@@ -9,11 +10,17 @@ import {
   voteForCuisineRequest
 } from "../src/services/api.js";
 import {
+  applyRefreshedCuisineRequest,
   applyRequestVoteCount,
   buildCuisineRequestPayload,
   extractCuisineRequestsPayload,
+  mergeCampusOptions,
   mergeUniqueById,
+  performCuisineCreate,
+  performCuisineUnvote,
+  performCuisineVote,
   readStudentVotedIds,
+  resolveLoadMorePage,
   resolveStudentHasVoted,
   validateCuisineRequestForm,
   writeStudentVotedIds
@@ -233,5 +240,308 @@ describe("CampusCravings Student Frontend Integration & Logic", () => {
     const pendingVotes = new Set(["req-1"]);
     assert.equal(pendingVotes.has("req-1"), true);
     assert.equal(pendingVotes.has("req-2"), false);
+  });
+
+  it("recovers from HTTP 409 duplicate vote by syncing local vote state and refreshing voteCount", async () => {
+    saveStoredSession({
+      token: "vote-token",
+      student: { _id: "stu-1", campus: "SR University" }
+    });
+
+    let items = [{ _id: "req-409", cuisine: "Korean", voteCount: 4, status: "open" }];
+    let votedSet = readStudentVotedIds("stu-1");
+    const calls = [];
+
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push({ url, method: init.method || "GET" });
+      if (url === "http://localhost:5000/api/cuisines/req-409/vote" && init.method === "POST") {
+        return mockFetchResponse(409, {
+          message: "You have already voted on this cuisine request."
+        });
+      }
+      if (url === "http://localhost:5000/api/cuisines/req-409") {
+        return mockFetchResponse(200, {
+          request: {
+            _id: "req-409",
+            cuisine: "Korean",
+            voteCount: 9,
+            status: "open"
+          }
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+
+    const outcome = await performCuisineVote({
+      requestItem: items[0],
+      isAuthenticated: true,
+      voteFn: voteForCuisineRequest,
+      fetchRequestByIdFn: getCuisineRequestById
+    });
+
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.syncHasVoted, true);
+    assert.equal(outcome.refreshedRequest?.voteCount, 9);
+    assert.equal(outcome.feedback?.type, "error");
+    assert.match(outcome.feedback?.text, /already voted/i);
+
+    items = applyRefreshedCuisineRequest(items, "req-409", outcome.refreshedRequest);
+    if (typeof outcome.syncHasVoted === "boolean") {
+      votedSet.add("req-409");
+      writeStudentVotedIds("stu-1", votedSet);
+    }
+
+    assert.equal(items[0].voteCount, 9);
+    assert.equal(resolveStudentHasVoted(items[0], readStudentVotedIds("stu-1")), true);
+    assert.deepEqual(calls, [
+      { url: "http://localhost:5000/api/cuisines/req-409/vote", method: "POST" },
+      { url: "http://localhost:5000/api/cuisines/req-409", method: "GET" }
+    ]);
+  });
+
+  it("recovers from HTTP 404 unvote by clearing local vote state and refreshing voteCount", async () => {
+    saveStoredSession({
+      token: "vote-token",
+      student: { _id: "stu-1", campus: "SR University" }
+    });
+
+    let items = [{ _id: "req-404", cuisine: "Mexican", voteCount: 7, status: "open" }];
+    const votedSet = new Set(["req-404"]);
+    writeStudentVotedIds("stu-1", votedSet);
+
+    globalThis.fetch = async (url, init = {}) => {
+      if (url === "http://localhost:5000/api/cuisines/req-404/vote" && init.method === "DELETE") {
+        return mockFetchResponse(404, {
+          message: "You have not voted on this cuisine request."
+        });
+      }
+      if (url === "http://localhost:5000/api/cuisines/req-404") {
+        return mockFetchResponse(200, {
+          request: {
+            _id: "req-404",
+            cuisine: "Mexican",
+            voteCount: 5,
+            status: "open"
+          }
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+
+    const outcome = await performCuisineUnvote({
+      requestItem: items[0],
+      isAuthenticated: true,
+      unvoteFn: removeVoteForCuisineRequest,
+      fetchRequestByIdFn: getCuisineRequestById
+    });
+
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.syncHasVoted, false);
+    assert.equal(outcome.refreshedRequest?.voteCount, 5);
+    assert.equal(outcome.feedback?.type, "error");
+
+    items = applyRefreshedCuisineRequest(items, "req-404", outcome.refreshedRequest);
+    votedSet.delete("req-404");
+    writeStudentVotedIds("stu-1", votedSet);
+
+    assert.equal(items[0].voteCount, 5);
+    assert.equal(resolveStudentHasVoted(items[0], readStudentVotedIds("stu-1")), false);
+
+    // If the cuisine request itself was deleted (GET returns 404), it is removed cleanly.
+    globalThis.fetch = async () =>
+      mockFetchResponse(404, { message: "Cuisine request not found." });
+
+    const deletedOutcome = await performCuisineUnvote({
+      requestItem: items[0],
+      isAuthenticated: true,
+      unvoteFn: removeVoteForCuisineRequest,
+      fetchRequestByIdFn: getCuisineRequestById
+    });
+    assert.equal(deletedOutcome.removeIfMissing, true);
+    assert.equal(deletedOutcome.syncHasVoted, false);
+    items = applyRefreshedCuisineRequest(items, "req-404", null, {
+      removeIfMissing: deletedOutcome.removeIfMissing
+    });
+    assert.deepEqual(items, []);
+  });
+
+  it("prevents voting on closed cuisine requests and preserves state on server 400 closed rejection", async () => {
+    saveStoredSession({
+      token: "vote-token",
+      student: { _id: "stu-1", campus: "SR University" }
+    });
+
+    let fetchCalled = false;
+    globalThis.fetch = async () => {
+      fetchCalled = true;
+      return mockFetchResponse(500, {});
+    };
+
+    const blocked = await performCuisineVote({
+      requestItem: { _id: "req-closed", cuisine: "Thai", voteCount: 14, status: "closed" },
+      isAuthenticated: true,
+      voteFn: voteForCuisineRequest,
+      fetchRequestByIdFn: getCuisineRequestById
+    });
+
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.blockedReason, "closed");
+    assert.equal(fetchCalled, false);
+
+    // Even if client list had stale "open" status and backend returns 400 closed error:
+    globalThis.fetch = async () =>
+      mockFetchResponse(400, { message: "Cannot vote on a closed cuisine request." });
+
+    const serverRejected = await performCuisineVote({
+      requestItem: { _id: "req-closed", cuisine: "Thai", voteCount: 14, status: "open" },
+      isAuthenticated: true,
+      voteFn: voteForCuisineRequest,
+      fetchRequestByIdFn: getCuisineRequestById
+    });
+    assert.equal(serverRejected.ok, false);
+    assert.equal(serverRejected.syncHasVoted, undefined);
+    assert.match(serverRejected.feedback?.text, /closed/i);
+  });
+
+  it("blocks unauthenticated create, vote, and unvote actions and omits Bearer token when unauthenticated", async () => {
+    clearStoredSession();
+    let fetchCalled = false;
+    globalThis.fetch = async () => {
+      fetchCalled = true;
+      return mockFetchResponse(401, { message: "Authentication required." });
+    };
+
+    const createBlocked = await performCuisineCreate({
+      form: { campus: "SR University", cuisine: "Korean", preferredBudget: "150" },
+      isAuthenticated: false,
+      createFn: createCuisineRequest
+    });
+    assert.equal(createBlocked.ok, false);
+    assert.equal(createBlocked.blockedReason, "unauthenticated");
+    assert.equal(fetchCalled, false);
+
+    const voteBlocked = await performCuisineVote({
+      requestItem: { _id: "req-1", cuisine: "Korean", voteCount: 3, status: "open" },
+      isAuthenticated: false,
+      voteFn: voteForCuisineRequest,
+      fetchRequestByIdFn: getCuisineRequestById
+    });
+    assert.equal(voteBlocked.ok, false);
+    assert.equal(voteBlocked.blockedReason, "unauthenticated");
+    assert.equal(fetchCalled, false);
+
+    const unvoteBlocked = await performCuisineUnvote({
+      requestItem: { _id: "req-1", cuisine: "Korean", voteCount: 3, status: "open" },
+      isAuthenticated: false,
+      unvoteFn: removeVoteForCuisineRequest,
+      fetchRequestByIdFn: getCuisineRequestById
+    });
+    assert.equal(unvoteBlocked.ok, false);
+    assert.equal(unvoteBlocked.blockedReason, "unauthenticated");
+    assert.equal(fetchCalled, false);
+
+    // Direct API calls without session omit Authorization and propagate 401
+    globalThis.fetch = async (_url, init) => {
+      assert.equal(init.headers.has("Authorization"), false);
+      return mockFetchResponse(401, { message: "Authentication required." });
+    };
+
+    await assert.rejects(
+      () => createCuisineRequest({ campus: "SR University", cuisine: "Korean", preferredBudget: 150 }),
+      (err) => err.status === 401
+    );
+    await assert.rejects(() => voteForCuisineRequest("req-1"), (err) => err.status === 401);
+    await assert.rejects(() => removeVoteForCuisineRequest("req-1"), (err) => err.status === 401);
+  });
+
+  it("loads page-2 pagination without duplicates and resolves failed page numbers for retry", async () => {
+    const requestedPages = [];
+    globalThis.fetch = async (url) => {
+      const parsedUrl = new URL(url);
+      const page = parsedUrl.searchParams.get("page");
+      requestedPages.push(page);
+
+      if (page === "2") {
+        return mockFetchResponse(200, {
+          requests: [
+            { _id: "req-2", campus: "NIT Warangal", cuisine: "Japanese", voteCount: 8, status: "open" },
+            { _id: "req-3", campus: "IIIT Hyderabad", cuisine: "Mexican", voteCount: 6, status: "open" }
+          ],
+          pagination: { total: 3, page: 2, limit: 2, totalPages: 2 }
+        });
+      }
+
+      return mockFetchResponse(200, {
+        requests: [
+          { _id: "req-1", campus: "SR University", cuisine: "Korean", voteCount: 12, status: "open" },
+          { _id: "req-2", campus: "NIT Warangal", cuisine: "Japanese", voteCount: 8, status: "open" }
+        ],
+        pagination: { total: 3, page: 1, limit: 2, totalPages: 2 }
+      });
+    };
+
+    const page1 = extractCuisineRequestsPayload(
+      await getCuisineRequests("", { page: 1, limit: 2 }),
+      1,
+      2
+    );
+    assert.equal(page1.pagination.hasMore, true);
+    assert.equal(resolveLoadMorePage(page1.pagination, null), 2);
+
+    // Simulate failed page 2 retaining page 2 for retry
+    assert.equal(resolveLoadMorePage(page1.pagination, 2), 2);
+
+    const page2 = extractCuisineRequestsPayload(
+      await getCuisineRequests("", { page: resolveLoadMorePage(page1.pagination, 2), limit: 2 }),
+      2,
+      2
+    );
+    const merged = mergeUniqueById(page1.requests, page2.requests);
+    assert.deepEqual(
+      merged.map((item) => item._id),
+      ["req-1", "req-2", "req-3"]
+    );
+    assert.equal(page2.pagination.hasMore, false);
+    assert.deepEqual(requestedPages, ["1", "2"]);
+  });
+
+  it("sends exact filter and sort query parameters and preserves discovered campus options", async () => {
+    const capturedUrls = [];
+    const controller = new AbortController();
+
+    globalThis.fetch = async (url, init) => {
+      capturedUrls.push({ url, signal: init.signal });
+      return mockFetchResponse(200, {
+        requests: [],
+        pagination: { total: 0, page: 2, limit: 12, totalPages: 1 }
+      });
+    };
+
+    await getCuisineRequests(" SR University ", {
+      cuisine: "Korean",
+      status: "open",
+      sort: "budget_asc",
+      page: 2,
+      limit: 12,
+      signal: controller.signal
+    });
+
+    assert.equal(capturedUrls.length, 1);
+    const parsedUrl = new URL(capturedUrls[0].url);
+    assert.equal(parsedUrl.pathname, "/api/cuisines");
+    assert.equal(parsedUrl.searchParams.get("campus"), "SR University");
+    assert.equal(parsedUrl.searchParams.get("cuisine"), "Korean");
+    assert.equal(parsedUrl.searchParams.get("status"), "open");
+    assert.equal(parsedUrl.searchParams.get("sort"), "budget_asc");
+    assert.equal(parsedUrl.searchParams.get("page"), "2");
+    assert.equal(parsedUrl.searchParams.get("limit"), "12");
+    assert.equal(parsedUrl.searchParams.has("signal"), false);
+    assert.equal(capturedUrls[0].signal, controller.signal);
+
+    // Discovered campus options are preserved even when a filtered refresh returns fewer/no campuses
+    const initialCampuses = mergeCampusOptions(["SR University"], ["NIT Warangal", "IIIT Hyderabad"]);
+    const afterFilteredRefresh = mergeCampusOptions(initialCampuses, ["sr university"]);
+    const afterEmptyRefresh = mergeCampusOptions(afterFilteredRefresh, []);
+    assert.deepEqual(afterEmptyRefresh, ["SR University", "NIT Warangal", "IIIT Hyderabad"]);
   });
 });

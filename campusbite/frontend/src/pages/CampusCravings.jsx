@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   createCuisineRequest,
+  getCuisineRequestById,
   getCuisineRequests,
   removeVoteForCuisineRequest,
   voteForCuisineRequest
@@ -9,15 +10,19 @@ import {
 import { getCurrentSession } from "../services/authService.js";
 import { CUISINE_OPTIONS } from "../services/profileService.js";
 import {
+  applyRefreshedCuisineRequest,
   applyRequestVoteCount,
-  buildCuisineRequestPayload,
   CRAVINGS_SORT_OPTIONS,
   CRAVINGS_STATUS_OPTIONS,
   extractCuisineRequestsPayload,
+  mergeCampusOptions,
   mergeUniqueById,
+  performCuisineCreate,
+  performCuisineUnvote,
+  performCuisineVote,
   readStudentVotedIds,
+  resolveLoadMorePage,
   resolveStudentHasVoted,
-  validateCuisineRequestForm,
   writeStudentVotedIds
 } from "../utils/cravingsHelpers.js";
 
@@ -49,6 +54,9 @@ export default function CampusCravings() {
   const [requests, setRequests] = useState([]);
   const [pagination, setPagination] = useState(INITIAL_PAGINATION);
   const [votedIds, setVotedIds] = useState(() => readStudentVotedIds(currentStudentId));
+  const [discoveredCampuses, setDiscoveredCampuses] = useState(() =>
+    mergeCampusOptions(["SR University"], [session?.student?.campus])
+  );
 
   const [campusFilter, setCampusFilter] = useState("");
   const [cuisineFilter, setCuisineFilter] = useState("All");
@@ -64,6 +72,8 @@ export default function CampusCravings() {
   const [pendingVoteIds, setPendingVoteIds] = useState(() => new Set());
 
   const [loadError, setLoadError] = useState("");
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const [failedLoadMorePage, setFailedLoadMorePage] = useState(null);
   const [actionFeedback, setActionFeedback] = useState(null);
 
   const abortControllerRef = useRef(null);
@@ -76,6 +86,9 @@ export default function CampusCravings() {
       const nextStudentId = nextSession?.student?._id || nextSession?.student?.id || null;
       setSession(nextSession);
       setVotedIds(readStudentVotedIds(nextStudentId));
+      setDiscoveredCampuses((prev) =>
+        mergeCampusOptions(prev, [nextSession?.student?.campus])
+      );
 
       if (nextSession?.student && nextStudentId !== lastStudentIdRef.current) {
         setForm((prev) => ({
@@ -105,10 +118,14 @@ export default function CampusCravings() {
 
       if (append) {
         setIsLoadingMore(true);
+        setLoadMoreError("");
+        setFailedLoadMorePage(null);
       } else {
         setIsLoading(true);
+        setLoadError("");
+        setLoadMoreError("");
+        setFailedLoadMorePage(null);
       }
-      setLoadError("");
 
       try {
         const response = await getCuisineRequests(campusFilter, {
@@ -127,13 +144,26 @@ export default function CampusCravings() {
           append ? mergeUniqueById(prev, parsed.requests) : parsed.requests
         );
         setPagination(parsed.pagination);
+        setDiscoveredCampuses((prev) =>
+          mergeCampusOptions(
+            prev,
+            parsed.requests.map((item) => item?.campus)
+          )
+        );
       } catch (error) {
         if (reqSeq !== requestIdRef.current || error?.name === "AbortError") {
           return;
         }
-        setLoadError(
-          error.message || "Could not load CampusCravings requests from the backend."
-        );
+        if (append) {
+          setLoadMoreError(
+            error.message || "Could not load more CampusCravings requests. Please try again."
+          );
+          setFailedLoadMorePage(page);
+        } else {
+          setLoadError(
+            error.message || "Could not load CampusCravings requests from the backend."
+          );
+        }
       } finally {
         if (reqSeq === requestIdRef.current) {
           setIsLoading(false);
@@ -152,18 +182,10 @@ export default function CampusCravings() {
     };
   }, [loadRequests]);
 
-  const campusOptions = useMemo(() => {
-    const names = new Set(["SR University"]);
-    if (session?.student?.campus?.trim()) {
-      names.add(session.student.campus.trim());
-    }
-    requests.forEach((item) => {
-      if (item?.campus?.trim()) {
-        names.add(item.campus.trim());
-      }
-    });
-    return Array.from(names);
-  }, [requests, session?.student?.campus]);
+  const campusOptions = useMemo(
+    () => mergeCampusOptions(discoveredCampuses, [campusFilter]),
+    [discoveredCampuses, campusFilter]
+  );
 
   const cuisineFilterOptions = useMemo(() => {
     const names = new Set(CUISINE_OPTIONS);
@@ -175,8 +197,7 @@ export default function CampusCravings() {
     return ["All", ...Array.from(names)];
   }, [requests]);
 
-  function handleFormChange(event) {
-    const { name, value } = event.target;
+  function updateFormField(name, value) {
     setForm((prev) => ({ ...prev, [name]: value }));
     setFormErrors((prev) => {
       if (!prev[name]) return prev;
@@ -187,47 +208,45 @@ export default function CampusCravings() {
     if (actionFeedback) setActionFeedback(null);
   }
 
+  function handleFormChange(event) {
+    const { name, value } = event.target;
+    updateFormField(name, value);
+  }
+
   async function handleCreateSubmit(event) {
     event.preventDefault();
     if (isSubmitting) return;
 
     setActionFeedback(null);
-    if (!isAuthenticated) {
-      setActionFeedback({
-        type: "error",
-        text: "Please log in to submit a CampusCravings request."
-      });
-      return;
-    }
-
-    const validationErrors = validateCuisineRequestForm(form);
-    if (Object.keys(validationErrors).length > 0) {
-      setFormErrors(validationErrors);
-      return;
-    }
-
     setIsSubmitting(true);
     try {
-      const payload = buildCuisineRequestPayload(form);
-      const result = await createCuisineRequest(payload);
-      setActionFeedback({
-        type: "success",
-        text:
-          result?.message ||
-          `Submitted your ${payload.dish || payload.cuisine} craving to CampusCravings!`
+      const outcome = await performCuisineCreate({
+        form,
+        isAuthenticated,
+        createFn: createCuisineRequest
       });
-      setForm((prev) => ({
-        ...createInitialForm(session?.student),
-        campus: prev.campus || session?.student?.campus || "SR University",
-        preferredBudget: prev.preferredBudget || String(session?.student?.usualBudget ?? 150)
-      }));
-      setFormErrors({});
-      await loadRequests({ page: 1, append: false });
-    } catch (error) {
-      setActionFeedback({
-        type: "error",
-        text: error.message || "Could not submit your cuisine request. Please try again."
-      });
+
+      if (outcome.validationErrors) {
+        setFormErrors(outcome.validationErrors);
+        return;
+      }
+
+      if (outcome.feedback) {
+        setActionFeedback(outcome.feedback);
+      }
+
+      if (outcome.ok) {
+        setDiscoveredCampuses((prev) =>
+          mergeCampusOptions(prev, [outcome.payload?.campus])
+        );
+        setForm((prev) => ({
+          ...createInitialForm(session?.student),
+          campus: prev.campus || session?.student?.campus || "SR University",
+          preferredBudget: prev.preferredBudget || String(session?.student?.usualBudget ?? 150)
+        }));
+        setFormErrors({});
+        await loadRequests({ page: 1, append: false });
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -246,19 +265,36 @@ export default function CampusCravings() {
     });
   }
 
-  async function handleVote(requestItem) {
-    const id = String(requestItem._id);
-    if (pendingVoteIds.has(id) || requestItem.status === "closed") return;
-
-    setActionFeedback(null);
-    if (!isAuthenticated) {
-      setActionFeedback({
-        type: "error",
-        text: "Please log in to vote on CampusCravings requests."
-      });
-      return;
+  function applyVoteOutcome(targetId, outcome) {
+    if (outcome.ok) {
+      setRequests((prev) => applyRequestVoteCount(prev, targetId, outcome.voteCount));
+    } else if (outcome.removeIfMissing) {
+      setRequests((prev) =>
+        applyRefreshedCuisineRequest(prev, targetId, null, { removeIfMissing: true })
+      );
+      setPagination((prev) => ({
+        ...prev,
+        total: Math.max(0, prev.total - 1)
+      }));
+    } else if (outcome.refreshedRequest) {
+      setRequests((prev) =>
+        applyRefreshedCuisineRequest(prev, targetId, outcome.refreshedRequest)
+      );
     }
 
+    if (typeof outcome.syncHasVoted === "boolean") {
+      updateLocalVoteSet(targetId, outcome.syncHasVoted);
+    }
+    if (outcome.feedback) {
+      setActionFeedback(outcome.feedback);
+    }
+  }
+
+  async function runVoteAction(requestItem, actionFn) {
+    const id = String(requestItem?._id ?? "");
+    if (!id || pendingVoteIds.has(id)) return;
+
+    setActionFeedback(null);
     setPendingVoteIds((prev) => {
       const next = new Set(prev);
       next.add(id);
@@ -266,21 +302,8 @@ export default function CampusCravings() {
     });
 
     try {
-      const data = await voteForCuisineRequest(id);
-      setRequests((prev) => applyRequestVoteCount(prev, id, data?.voteCount));
-      updateLocalVoteSet(id, true);
-      setActionFeedback({
-        type: "success",
-        text: data?.message || `Upvoted ${requestItem.dish || requestItem.cuisine}.`
-      });
-    } catch (error) {
-      if (error?.status === 409) {
-        updateLocalVoteSet(id, true);
-      }
-      setActionFeedback({
-        type: "error",
-        text: error.message || "Could not record your vote. Please try again."
-      });
+      const outcome = await actionFn();
+      applyVoteOutcome(id, outcome);
     } finally {
       setPendingVoteIds((prev) => {
         const next = new Set(prev);
@@ -290,48 +313,27 @@ export default function CampusCravings() {
     }
   }
 
-  async function handleUnvote(requestItem) {
-    const id = String(requestItem._id);
-    if (pendingVoteIds.has(id)) return;
+  function handleVote(requestItem) {
+    if (requestItem?.status === "closed") return;
+    return runVoteAction(requestItem, () =>
+      performCuisineVote({
+        requestItem,
+        isAuthenticated,
+        voteFn: voteForCuisineRequest,
+        fetchRequestByIdFn: getCuisineRequestById
+      })
+    );
+  }
 
-    setActionFeedback(null);
-    if (!isAuthenticated) {
-      setActionFeedback({
-        type: "error",
-        text: "Please log in to manage your CampusCravings votes."
-      });
-      return;
-    }
-
-    setPendingVoteIds((prev) => {
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-
-    try {
-      const data = await removeVoteForCuisineRequest(id);
-      setRequests((prev) => applyRequestVoteCount(prev, id, data?.voteCount));
-      updateLocalVoteSet(id, false);
-      setActionFeedback({
-        type: "success",
-        text: data?.message || `Removed your vote from ${requestItem.dish || requestItem.cuisine}.`
-      });
-    } catch (error) {
-      if (error?.status === 404) {
-        updateLocalVoteSet(id, false);
-      }
-      setActionFeedback({
-        type: "error",
-        text: error.message || "Could not remove your vote. Please try again."
-      });
-    } finally {
-      setPendingVoteIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-    }
+  function handleUnvote(requestItem) {
+    return runVoteAction(requestItem, () =>
+      performCuisineUnvote({
+        requestItem,
+        isAuthenticated,
+        unvoteFn: removeVoteForCuisineRequest,
+        fetchRequestByIdFn: getCuisineRequestById
+      })
+    );
   }
 
   function clearFilters() {
@@ -455,15 +457,7 @@ export default function CampusCravings() {
                         className={`cb-choice-pill cb-pill-compact${
                           form.cuisine === cuisine ? " selected" : ""
                         }`}
-                        onClick={() => {
-                          setForm((prev) => ({ ...prev, cuisine }));
-                          setFormErrors((prev) => {
-                            if (!prev.cuisine) return prev;
-                            const next = { ...prev };
-                            delete next.cuisine;
-                            return next;
-                          });
-                        }}
+                        onClick={() => updateFormField("cuisine", cuisine)}
                       >
                         {cuisine}
                       </button>
@@ -766,6 +760,31 @@ export default function CampusCravings() {
                   })}
                 </div>
 
+                {loadMoreError && (
+                  <div
+                    className="cb-alert cb-alert-error"
+                    role="alert"
+                    style={{ marginTop: "16px" }}
+                  >
+                    <span>{loadMoreError}</span>{" "}
+                    <button
+                      type="button"
+                      className="cb-link-btn"
+                      disabled={isLoadingMore}
+                      onClick={() =>
+                        loadRequests({
+                          page: resolveLoadMorePage(pagination, failedLoadMorePage),
+                          append: true
+                        })
+                      }
+                    >
+                      {isLoadingMore
+                        ? "Retrying..."
+                        : `Retry Page ${resolveLoadMorePage(pagination, failedLoadMorePage)}`}
+                    </button>
+                  </div>
+                )}
+
                 {pagination.hasMore && (
                   <div className="cb-placeholder-actions" style={{ marginTop: "20px" }}>
                     <button
@@ -773,7 +792,10 @@ export default function CampusCravings() {
                       className="cb-btn cb-btn-secondary"
                       disabled={isLoadingMore}
                       onClick={() =>
-                        loadRequests({ page: pagination.page + 1, append: true })
+                        loadRequests({
+                          page: resolveLoadMorePage(pagination, failedLoadMorePage),
+                          append: true
+                        })
                       }
                     >
                       {isLoadingMore

@@ -177,3 +177,262 @@ export function applyRequestVoteCount(requests = [], requestId, voteCount) {
     };
   });
 }
+
+/**
+ * Merge newly discovered campus names into an existing list without losing
+ * previously seen options or creating case-variant duplicates.
+ */
+export function mergeCampusOptions(existing = [], incoming = []) {
+  const seenLower = new Set();
+  const merged = [];
+
+  for (const raw of [...existing, ...incoming]) {
+    const trimmed = typeof raw === "string" ? raw.trim() : "";
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seenLower.has(key)) continue;
+    seenLower.add(key);
+    merged.push(trimmed);
+  }
+
+  return merged;
+}
+
+/**
+ * Apply an authoritative backend cuisine request snapshot to the loaded list,
+ * or remove the item when the backend reports it no longer exists.
+ */
+export function applyRefreshedCuisineRequest(
+  requests = [],
+  requestId,
+  refreshedRequest,
+  { removeIfMissing = false } = {}
+) {
+  const targetId = String(requestId);
+  if (removeIfMissing) {
+    return requests.filter((item) => String(item._id) !== targetId);
+  }
+  if (!refreshedRequest || typeof refreshedRequest !== "object") {
+    return requests;
+  }
+  return requests.map((item) =>
+    String(item._id) === targetId ? { ...item, ...refreshedRequest } : item
+  );
+}
+
+/**
+ * Determine which page number should be requested when retrying or advancing Load More.
+ */
+export function resolveLoadMorePage(pagination = {}, failedLoadMorePage = null) {
+  if (Number.isInteger(failedLoadMorePage) && failedLoadMorePage >= 1) {
+    return failedLoadMorePage;
+  }
+  const currentPage = Number(pagination?.page);
+  return Number.isInteger(currentPage) && currentPage >= 1 ? currentPage + 1 : 2;
+}
+
+async function fetchLatestCuisineRequest(requestId, fetchRequestByIdFn) {
+  if (typeof fetchRequestByIdFn !== "function") {
+    return { status: "skipped", request: null };
+  }
+  try {
+    const data = await fetchRequestByIdFn(requestId);
+    const request = data?.request && typeof data.request === "object" ? data.request : null;
+    return request ? { status: "updated", request } : { status: "failed", request: null };
+  } catch (error) {
+    if (error?.status === 404) {
+      return { status: "deleted", request: null };
+    }
+    return { status: "failed", request: null };
+  }
+}
+
+/**
+ * Submit a new cuisine request when authenticated and validated, returning
+ * normalized feedback or field validation errors without sending student identity fields.
+ */
+export async function performCuisineCreate({ form, isAuthenticated, createFn }) {
+  if (!isAuthenticated) {
+    return {
+      ok: false,
+      blockedReason: "unauthenticated",
+      feedback: {
+        type: "error",
+        text: "Please log in to submit a CampusCravings request."
+      }
+    };
+  }
+
+  const validationErrors = validateCuisineRequestForm(form);
+  if (Object.keys(validationErrors).length > 0) {
+    return {
+      ok: false,
+      blockedReason: "validation",
+      validationErrors
+    };
+  }
+
+  try {
+    const payload = buildCuisineRequestPayload(form);
+    const result = await createFn(payload);
+    return {
+      ok: true,
+      payload,
+      result,
+      feedback: {
+        type: "success",
+        text:
+          result?.message ||
+          `Submitted your ${payload.dish || payload.cuisine} craving to CampusCravings!`
+      }
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error,
+      feedback: {
+        type: "error",
+        text: error.message || "Could not submit your cuisine request. Please try again."
+      }
+    };
+  }
+}
+
+/**
+ * Execute a vote action with auth/closed guards and HTTP 409 recovery that
+ * synchronizes local vote state and refreshes the request from the backend.
+ */
+export async function performCuisineVote({
+  requestItem,
+  isAuthenticated,
+  voteFn,
+  fetchRequestByIdFn
+}) {
+  if (!requestItem?._id) {
+    return { ok: false, blockedReason: "missing" };
+  }
+  if (requestItem.status === "closed") {
+    return { ok: false, blockedReason: "closed" };
+  }
+  if (!isAuthenticated) {
+    return {
+      ok: false,
+      blockedReason: "unauthenticated",
+      feedback: {
+        type: "error",
+        text: "Please log in to vote on CampusCravings requests."
+      }
+    };
+  }
+
+  const id = String(requestItem._id);
+  try {
+    const data = await voteFn(id);
+    return {
+      ok: true,
+      voteCount: data?.voteCount,
+      syncHasVoted: true,
+      feedback: {
+        type: "success",
+        text: data?.message || `Upvoted ${requestItem.dish || requestItem.cuisine}.`
+      }
+    };
+  } catch (error) {
+    let refreshedRequest = null;
+    let removeIfMissing = false;
+    let syncHasVoted;
+
+    if (error?.status === 409) {
+      syncHasVoted = true;
+      const recovery = await fetchLatestCuisineRequest(id, fetchRequestByIdFn);
+      if (recovery.status === "updated") {
+        refreshedRequest = recovery.request;
+        if (recovery.request.status === "closed") {
+          syncHasVoted = undefined;
+        }
+      } else if (recovery.status === "deleted") {
+        removeIfMissing = true;
+        syncHasVoted = false;
+      }
+    }
+
+    return {
+      ok: false,
+      error,
+      syncHasVoted,
+      refreshedRequest,
+      removeIfMissing,
+      feedback: {
+        type: "error",
+        text: error.message || "Could not record your vote. Please try again."
+      }
+    };
+  }
+}
+
+/**
+ * Execute an unvote action with auth guard and HTTP 404 recovery that
+ * synchronizes local vote state and refreshes the request from the backend.
+ */
+export async function performCuisineUnvote({
+  requestItem,
+  isAuthenticated,
+  unvoteFn,
+  fetchRequestByIdFn
+}) {
+  if (!requestItem?._id) {
+    return { ok: false, blockedReason: "missing" };
+  }
+  if (!isAuthenticated) {
+    return {
+      ok: false,
+      blockedReason: "unauthenticated",
+      feedback: {
+        type: "error",
+        text: "Please log in to manage your CampusCravings votes."
+      }
+    };
+  }
+
+  const id = String(requestItem._id);
+  try {
+    const data = await unvoteFn(id);
+    return {
+      ok: true,
+      voteCount: data?.voteCount,
+      syncHasVoted: false,
+      feedback: {
+        type: "success",
+        text:
+          data?.message ||
+          `Removed your vote from ${requestItem.dish || requestItem.cuisine}.`
+      }
+    };
+  } catch (error) {
+    let refreshedRequest = null;
+    let removeIfMissing = false;
+    let syncHasVoted;
+
+    if (error?.status === 404) {
+      syncHasVoted = false;
+      const recovery = await fetchLatestCuisineRequest(id, fetchRequestByIdFn);
+      if (recovery.status === "updated") {
+        refreshedRequest = recovery.request;
+      } else if (recovery.status === "deleted") {
+        removeIfMissing = true;
+      }
+    }
+
+    return {
+      ok: false,
+      error,
+      syncHasVoted,
+      refreshedRequest,
+      removeIfMissing,
+      feedback: {
+        type: "error",
+        text: error.message || "Could not remove your vote. Please try again."
+      }
+    };
+  }
+}
