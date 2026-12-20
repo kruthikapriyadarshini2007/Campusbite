@@ -489,6 +489,44 @@ describe("CampusBite Core Backend API", () => {
     groupInviteCode = createdGroup.data.group.inviteCode;
     createdGroupIds.push(groupId);
 
+    const noBodyJoin = await apiRequest("/groups/join", {
+      method: "POST",
+      token: student2Token
+    });
+    assert.equal(noBodyJoin.status, 400);
+    assert.equal(noBodyJoin.data.success, false);
+    assert.equal(noBodyJoin.data.message, "Invite code is required.");
+
+    const nullBodyJoin = await apiRequest("/groups/join", {
+      method: "POST",
+      token: student2Token,
+      rawBody: "null"
+    });
+    assert.equal(nullBodyJoin.status, 400);
+    assert.equal(nullBodyJoin.data.success, false);
+    assert.equal(nullBodyJoin.data.message, "Invalid JSON payload in request body.");
+
+    const missingJoinCode = await apiRequest("/groups/join", {
+      method: "POST",
+      token: student2Token,
+      body: {}
+    });
+    assert.equal(missingJoinCode.status, 400);
+
+    const emptyJoinCode = await apiRequest("/groups/join", {
+      method: "POST",
+      token: student2Token,
+      body: { inviteCode: "" }
+    });
+    assert.equal(emptyJoinCode.status, 400);
+
+    const blankJoinCode = await apiRequest("/groups/join", {
+      method: "POST",
+      token: student2Token,
+      body: { inviteCode: "   " }
+    });
+    assert.equal(blankJoinCode.status, 400);
+
     const badCode = await apiRequest("/groups/join", {
       method: "POST",
       token: student2Token,
@@ -542,6 +580,46 @@ describe("CampusBite Core Backend API", () => {
     assert.ok(suggestions.data.suggestions.length >= 1);
     assert.ok(Array.isArray(suggestions.data.memberSuggestions));
     assert.equal(suggestions.data.memberSuggestions.length, 2);
+  });
+
+  test("POST /api/groups/:id/join requires a valid inviteCode and supports joining with the correct code", async () => {
+    const missingCode = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      token: student3Token,
+      body: {}
+    });
+    assert.equal(missingCode.status, 400);
+
+    const blankCode = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      token: student3Token,
+      body: { inviteCode: "   " }
+    });
+    assert.equal(blankCode.status, 400);
+
+    const wrongCode = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      token: student3Token,
+      body: { inviteCode: "WRONG1" }
+    });
+    assert.equal(wrongCode.status, 400);
+
+    const stillOutsider = await apiRequest(`/groups/${groupId}`, { token: student3Token });
+    assert.equal(stillOutsider.status, 403);
+
+    const validJoinById = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      token: student3Token,
+      body: {
+        inviteCode: groupInviteCode.toLowerCase(),
+        budget: 120,
+        preferredCuisines: ["South Indian"],
+        dietaryPreference: "vegetarian"
+      }
+    });
+    assert.equal(validJoinById.status, 200);
+    assert.equal(validJoinById.data.budgetSummary.memberCount, 3);
+    assert.equal(validJoinById.data.budgetSummary.combinedBudget, 460);
   });
 
   test("Swiggy integration status reports unavailability honestly without faking live data", async () => {
