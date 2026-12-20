@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import GroupBudget from "../components/GroupBudget.jsx";
 import GroupMealSuggestions from "../components/GroupMealSuggestions.jsx";
 import GroupMemberCard from "../components/GroupMemberCard.jsx";
@@ -13,7 +14,7 @@ import {
 import "../styles/groupbite.css";
 
 export default function GroupBite() {
-  const session = getStoredSession();
+  const [session, setSession] = useState(() => getStoredSession());
   const isAuthenticated = Boolean(session?.token);
   const currentStudentId = session?.student?._id || null;
 
@@ -32,6 +33,7 @@ export default function GroupBite() {
   const [suggestionsError, setSuggestionsError] = useState("");
   const [copiedCode, setCopiedCode] = useState("");
   const suggestionsRequestIdRef = useRef(0);
+  const lastStudentIdRef = useRef(currentStudentId);
 
   const [createForm, setCreateForm] = useState({
     name: "",
@@ -92,10 +94,14 @@ export default function GroupBite() {
 
   const loadGroups = useCallback(async () => {
     if (!isAuthenticated) {
+      suggestionsRequestIdRef.current += 1;
       setGroups([]);
       setSelectedGroupId("");
       setSuggestionsData(null);
       setGroupsError("");
+      setSuggestionsError("");
+      setErrorMessage("");
+      setBannerMessage("");
       setIsLoadingGroups(false);
       return;
     }
@@ -125,6 +131,40 @@ export default function GroupBite() {
       setIsLoadingGroups(false);
     }
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    function syncAuth() {
+      const nextSession = getStoredSession();
+      const nextStudentId = nextSession?.student?._id || null;
+      setSession(nextSession);
+
+      if (nextSession?.student && nextStudentId !== lastStudentIdRef.current) {
+        const student = nextSession.student;
+        setCreateForm((prev) => ({
+          ...prev,
+          campus: student.campus || prev.campus || "SR University",
+          budget: String(student.usualBudget ?? 150),
+          dietaryPreference: student.dietaryPreference || "no-preference",
+          preferredCuisines: (student.preferredCuisines || ["Chinese", "South Indian"]).join(", ")
+        }));
+        setJoinForm((prev) => ({
+          ...prev,
+          budget: String(student.usualBudget ?? 150),
+          dietaryPreference: student.dietaryPreference || "no-preference",
+          preferredCuisines: (student.preferredCuisines || ["Chinese"]).join(", ")
+        }));
+      }
+
+      lastStudentIdRef.current = nextStudentId;
+    }
+
+    window.addEventListener("campusbite-auth-change", syncAuth);
+    window.addEventListener("storage", syncAuth);
+    return () => {
+      window.removeEventListener("campusbite-auth-change", syncAuth);
+      window.removeEventListener("storage", syncAuth);
+    };
+  }, []);
 
   useEffect(() => {
     loadGroups();
@@ -322,12 +362,16 @@ export default function GroupBite() {
             GroupBite stores your food groups, invite codes, and individual budgets in your student account. Sign in or create an account to create a group or join friends using an invite code.
           </p>
           <div className="gb-auth-actions">
-            <a href="/login" className="gb-btn gb-btn-primary">
+            <Link
+              to="/login"
+              state={{ from: "/groupbite" }}
+              className="gb-btn gb-btn-primary"
+            >
               Log In
-            </a>
-            <a href="/signup" className="gb-btn gb-btn-secondary">
+            </Link>
+            <Link to="/signup" className="gb-btn gb-btn-secondary">
               Create Student Account
-            </a>
+            </Link>
           </div>
         </section>
       ) : (
