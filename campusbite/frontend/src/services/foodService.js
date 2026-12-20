@@ -58,9 +58,65 @@ function matchFoodPhoto(food) {
   return null;
 }
 
+export function parseValidRating(value) {
+  if (
+    (typeof value !== "number" && typeof value !== "string") ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    return null;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0 || num > 5) {
+    return null;
+  }
+  return num;
+}
+
+/**
+ * Resolve rating metadata for a food item without inventing dish ratings:
+ * - Uses food.rating only when an explicit valid food rating exists (e.g., demo items).
+ * - Otherwise uses restaurant.rating only when populated on food.restaurant (or normalized restaurantRating).
+ */
+export function getFoodRatingInfo(food) {
+  const dishRating = parseValidRating(food?.rating);
+  if (dishRating !== null) {
+    return { value: dishRating, isRestaurantRating: false };
+  }
+
+  const populatedRestaurantRating =
+    food?.restaurant && typeof food.restaurant === "object"
+      ? parseValidRating(food.restaurant.rating)
+      : null;
+  const restaurantRating = populatedRestaurantRating ?? parseValidRating(food?.restaurantRating);
+
+  if (restaurantRating !== null) {
+    return { value: restaurantRating, isRestaurantRating: true };
+  }
+
+  return null;
+}
+
+export function compareFoodsByRatingDesc(a, b) {
+  const aRating = getFoodRatingInfo(a)?.value ?? null;
+  const bRating = getFoodRatingInfo(b)?.value ?? null;
+
+  if (aRating === null && bRating === null) return 0;
+  if (aRating === null) return 1;
+  if (bRating === null) return -1;
+  return bRating - aRating;
+}
+
 function normalizeFoodItem(food) {
+  const dishRating = parseValidRating(food?.rating);
+  const restaurantRating =
+    food?.restaurant && typeof food.restaurant === "object"
+      ? parseValidRating(food.restaurant.rating)
+      : null;
+
   return {
     ...food,
+    rating: dishRating,
+    restaurantRating,
     image: matchFoodPhoto(food),
     prepTimeMinutes: food.prepTimeMinutes ?? food.preparationTimeMins ?? null
   };
@@ -79,6 +135,7 @@ function normalizeRestaurantItem(restaurant) {
 
   return {
     ...restaurant,
+    rating: parseValidRating(restaurant?.rating),
     image: fallbackImage,
     priceInfo: restaurant.priceInfo || restaurant.location || restaurant.address || null
   };

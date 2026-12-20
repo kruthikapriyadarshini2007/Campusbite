@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
+import { getFoodRatingInfo, parseValidRating } from "../services/foodService.js";
 
 const MODAL_IMAGE_FALLBACK =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 220'%3E%3Crect width='400' height='220' fill='%23FFF2E3'/%3E%3Ccircle cx='200' cy='110' r='54' fill='%23FFFFFF' stroke='%230B2545' stroke-width='4'/%3E%3Ccircle cx='200' cy='110' r='36' fill='%23F28C28' opacity='0.88'/%3E%3C/svg%3E";
@@ -19,6 +20,8 @@ export default function DetailModal({ item, type, relatedFoods = [], onClose }) 
   if (!item) return null;
 
   const isFood = type === "food";
+  const foodRatingInfo = isFood ? getFoodRatingInfo(item) : null;
+  const restaurantRating = !isFood ? parseValidRating(item.rating) : null;
   const restaurantName =
     (typeof item.restaurant === "object" ? item.restaurant?.name : item.restaurant) ||
     item.restaurantName ||
@@ -80,21 +83,20 @@ export default function DetailModal({ item, type, relatedFoods = [], onClose }) 
                   <span>Restaurant</span>
                   <strong>{restaurantName}</strong>
                 </div>
-                {item.rating !== undefined && item.rating !== null ? (
+                {foodRatingInfo && (
                   <div className="cb-fact-box">
-                    <span>Rating</span>
-                    <strong>★ {item.rating}</strong>
+                    <span>{foodRatingInfo.isRestaurantRating ? "Restaurant Rating" : "Rating"}</span>
+                    <strong>★ {foodRatingInfo.value}</strong>
                   </div>
-                ) : (
-                  (item.prepTimeMinutes ?? item.preparationTimeMins) > 0 && (
-                    <div className="cb-fact-box">
-                      <span>Prep Estimate</span>
-                      <strong>
-                        ~{item.prepTimeMinutes ?? item.preparationTimeMins} mins
-                        {item.isDemoData ? " (demo)" : ""}
-                      </strong>
-                    </div>
-                  )
+                )}
+                {(item.prepTimeMinutes ?? item.preparationTimeMins) > 0 && (
+                  <div className="cb-fact-box">
+                    <span>Prep Estimate</span>
+                    <strong>
+                      ~{item.prepTimeMinutes ?? item.preparationTimeMins} mins
+                      {item.isDemoData ? " (demo)" : ""}
+                    </strong>
+                  </div>
                 )}
               </div>
               {item.description && <p className="cb-modal-desc">{item.description}</p>}
@@ -125,10 +127,10 @@ export default function DetailModal({ item, type, relatedFoods = [], onClose }) 
                     <strong>{item.campus}</strong>
                   </div>
                 )}
-                {item.rating !== undefined && item.rating !== null && (
+                {restaurantRating !== null && (
                   <div className="cb-fact-box">
-                    <span>Rating</span>
-                    <strong>★ {item.rating}</strong>
+                    <span>Restaurant Rating</span>
+                    <strong>★ {restaurantRating}</strong>
                   </div>
                 )}
               </div>

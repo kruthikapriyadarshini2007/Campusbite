@@ -4,7 +4,12 @@ import BudgetFilter from "../components/BudgetFilter.jsx";
 import DetailModal from "../components/DetailModal.jsx";
 import FoodCard from "../components/FoodCard.jsx";
 import { getCurrentSession } from "../services/authService.js";
-import { buildAvailableCuisines, getFoodsByBudget } from "../services/foodService.js";
+import {
+  buildAvailableCuisines,
+  compareFoodsByRatingDesc,
+  getFoodRatingInfo,
+  getFoodsByBudget
+} from "../services/foodService.js";
 import { CUISINE_OPTIONS, getStudentProfile } from "../services/profileService.js";
 import {
   DIET_FILTER_OPTIONS,
@@ -212,6 +217,24 @@ export default function BudgetFinder() {
     setSelectedRange("all-under");
   }
 
+  const hasRatingData = useMemo(
+    () => foods.some((food) => getFoodRatingInfo(food) !== null),
+    [foods]
+  );
+
+  const hasOnlyRestaurantRatings = useMemo(
+    () =>
+      hasRatingData &&
+      foods.every((food) => {
+        const info = getFoodRatingInfo(food);
+        return info === null || info.isRestaurantRating;
+      }),
+    [foods, hasRatingData]
+  );
+
+  const effectiveSortBy =
+    sortBy === "rating-desc" && !hasRatingData ? "price-asc" : sortBy;
+
   const matchingMeals = useMemo(() => {
     if (isBudgetInvalid) return [];
     const activeRange = RANGE_OPTIONS.find((r) => r.id === selectedRange) || RANGE_OPTIONS[0];
@@ -242,11 +265,11 @@ export default function BudgetFinder() {
     });
 
     return [...filtered].sort((a, b) => {
-      if (sortBy === "price-desc") return Number(b.price) - Number(a.price);
-      if (sortBy === "rating-desc") return (b.rating || 0) - (a.rating || 0);
+      if (effectiveSortBy === "price-desc") return Number(b.price) - Number(a.price);
+      if (effectiveSortBy === "rating-desc") return compareFoodsByRatingDesc(a, b);
       return Number(a.price) - Number(b.price);
     });
-  }, [foods, isBudgetInvalid, numericMax, selectedRange, selectedCuisine, dietFilter, sortBy]);
+  }, [foods, isBudgetInvalid, numericMax, selectedRange, selectedCuisine, dietFilter, effectiveSortBy]);
 
   function resetFilters() {
     setMaxBudget("150");
@@ -399,12 +422,18 @@ export default function BudgetFinder() {
               <select
                 id="cb-budget-sort"
                 className="cb-select"
-                value={sortBy}
+                value={effectiveSortBy}
                 onChange={(event) => setSortBy(event.target.value)}
               >
                 <option value="price-asc">Price: Low to High</option>
                 <option value="price-desc">Price: High to Low</option>
-                <option value="rating-desc">Top Rated</option>
+                <option value="rating-desc" disabled={!hasRatingData}>
+                  {!hasRatingData
+                    ? "Top Rated (Unavailable)"
+                    : hasOnlyRestaurantRatings
+                      ? "Top Rated (Restaurant)"
+                      : "Top Rated"}
+                </option>
               </select>
               <button
                 type="button"

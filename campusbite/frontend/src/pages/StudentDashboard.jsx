@@ -7,6 +7,7 @@ import { getCuisineRequests } from "../services/api.js";
 import { getCurrentSession } from "../services/authService.js";
 import {
   buildAvailableCuisines,
+  compareFoodsByRatingDesc,
   getFoods,
   getRestaurants,
   getTimetableRecommendations
@@ -184,7 +185,7 @@ export default function StudentDashboard() {
     () =>
       [...filteredFoods]
         .filter((food) => food.isAvailable !== false)
-        .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+        .sort(compareFoodsByRatingDesc)
         .slice(0, 4),
     [filteredFoods]
   );
