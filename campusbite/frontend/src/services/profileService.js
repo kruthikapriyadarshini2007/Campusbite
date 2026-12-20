@@ -69,27 +69,41 @@ export function buildFallbackProfile() {
   };
 }
 
+function buildAuthenticatedProfile(student = {}) {
+  return {
+    ...student,
+    name: student.name || "Campus Student",
+    email: student.email || "",
+    college: student.college || "SR University",
+    campus: student.campus || "SR University",
+    preferredCuisines: Array.isArray(student.preferredCuisines)
+      ? student.preferredCuisines
+      : [],
+    dietaryPreference: student.dietaryPreference || "no-preference",
+    usualBudget: student.usualBudget ?? 150,
+    isAuthenticated: true
+  };
+}
+
 /**
  * Fetch student profile from Developer 2's GET /api/students/me endpoint.
  * Preserves 401 errors so expired/invalid sessions redirect to login.
- * Falls back to local preview only if the backend server is unreachable or endpoint is 404.
+ * Clears stale preview overrides after a confirmed API fetch and falls back
+ * to local preview only if the backend server is unreachable or returns 404.
  */
 export async function getStudentProfile() {
   try {
     const data = await apiRequest("/students/me");
     const student = data.student || data;
 
+    clearLocalPreviewProfile();
     const session = getStoredSession();
     if (session?.token) {
       saveStoredSession({ token: session.token, student });
     }
 
     return {
-      profile: {
-        ...buildFallbackProfile(),
-        ...student,
-        isAuthenticated: true
-      },
+      profile: buildAuthenticatedProfile(student),
       source: "api"
     };
   } catch (error) {
@@ -124,17 +138,19 @@ export async function updateStudentProfile(updates) {
     });
     const updatedStudent = data.student || data;
 
+    clearLocalPreviewProfile();
     const session = getStoredSession();
+    const mergedStudent = { ...(session?.student || {}), ...updatedStudent };
     if (session?.token) {
       saveStoredSession({
         token: session.token,
-        student: { ...session.student, ...updatedStudent }
+        student: mergedStudent
       });
       window.dispatchEvent(new Event("campusbite-auth-change"));
     }
 
     return {
-      profile: { ...buildFallbackProfile(), ...updatedStudent, isAuthenticated: true },
+      profile: buildAuthenticatedProfile(mergedStudent),
       source: "api",
       message: data.message || "Profile preferences saved to your CampusBite account."
     };

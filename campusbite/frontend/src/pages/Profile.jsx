@@ -151,8 +151,8 @@ export default function Profile() {
           <div className="cb-demo-banner" role="status">
             <strong>Preview Mode:</strong>{" "}
             {profile?.isAuthenticated
-              ? "Student profile endpoints (/api/students/me) are pending backend integration. Changes are saved locally for dashboard personalization."
-              : "Showing demonstration student details. Log in once backend auth is live, or test saving preferences below in preview mode."}
+              ? "Your profile is in local preview mode because the student profile API (/api/students/me) is currently unavailable or returned 404. Changes are saved locally in your browser."
+              : "Your profile is in local preview mode because the student profile API is currently unavailable or returned 404. Preferences are saved locally in your browser."}
           </div>
         )}
 

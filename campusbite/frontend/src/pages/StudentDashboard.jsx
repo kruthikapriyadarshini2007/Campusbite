@@ -16,7 +16,8 @@ import {
   filterFoods,
   filterRestaurants,
   getRestaurantName,
-  matchesDietFilter
+  matchesDietFilter,
+  normalizeText
 } from "../utils/foodFilters.js";
 
 export default function StudentDashboard() {
@@ -164,10 +165,16 @@ export default function StudentDashboard() {
   );
 
   const recommendedFoods = useMemo(() => {
-    const preferredSet = new Set(preferredCuisines);
-    const matches = budgetFoods.filter((food) =>
-      preferredSet.size === 0 ? true : preferredSet.has(food.cuisine)
+    const preferredSet = new Set(
+      preferredCuisines
+        .map((cuisine) => normalizeText(cuisine))
+        .filter(Boolean)
     );
+    const matches = budgetFoods.filter((food) => {
+      if (preferredSet.size === 0) return true;
+      const normalizedFoodCuisine = normalizeText(food.cuisine);
+      return Boolean(normalizedFoodCuisine) && preferredSet.has(normalizedFoodCuisine);
+    });
 
     if (matches.length > 0) return matches.slice(0, 4);
     return budgetFoods.slice(0, 4);
