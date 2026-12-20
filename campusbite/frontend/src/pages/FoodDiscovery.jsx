@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import BudgetFilter from "../components/BudgetFilter.jsx";
 import DetailModal from "../components/DetailModal.jsx";
@@ -10,6 +10,7 @@ import {
   getFoods,
   getRestaurants
 } from "../services/foodService.js";
+import { mergeUniqueById } from "../utils/cravingsHelpers.js";
 import {
   DIET_FILTER_OPTIONS,
   filterFoods,
@@ -24,6 +25,14 @@ const VIEW_TABS = [
   { value: "restaurants", label: "Restaurants" }
 ];
 
+const INITIAL_PAGINATION = {
+  total: 0,
+  page: 1,
+  totalPages: 1,
+  limit: 100,
+  hasMore: false
+};
+
 export default function FoodDiscovery() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") || "");
@@ -36,11 +45,21 @@ export default function FoodDiscovery() {
 
   const [foods, setFoods] = useState([]);
   const [restaurants, setRestaurants] = useState([]);
+  const [foodsPagination, setFoodsPagination] = useState(INITIAL_PAGINATION);
+  const [restaurantsPagination, setRestaurantsPagination] = useState(INITIAL_PAGINATION);
   const [dataSource, setDataSource] = useState("loading");
   const [mcpStatus, setMcpStatus] = useState({ checked: false, available: false, details: null });
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMoreFoods, setIsLoadingMoreFoods] = useState(false);
+  const [isLoadingMoreRestaurants, setIsLoadingMoreRestaurants] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [loadMoreError, setLoadMoreError] = useState("");
   const [detailModal, setDetailModal] = useState({ item: null, type: "food" });
+
+  const abortControllerRef = useRef(null);
+  const requestIdRef = useRef(0);
+  const moreFoodsAbortRef = useRef(null);
+  const moreRestAbortRef = useRef(null);
 
   const cuisineOptions = useMemo(
     () => buildAvailableCuisines(foods, restaurants),
@@ -57,16 +76,29 @@ export default function FoodDiscovery() {
   }, [searchParams, cuisineOptions]);
 
   const loadDiscoveryData = useCallback(async () => {
+    abortControllerRef.current?.abort();
+    moreFoodsAbortRef.current?.abort();
+    moreRestAbortRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqId = ++requestIdRef.current;
+
     setIsLoading(true);
+    setIsLoadingMoreFoods(false);
+    setIsLoadingMoreRestaurants(false);
     setErrorMessage("");
+    setLoadMoreError("");
     try {
       const [foodsRes, restRes, mcpRes] = await Promise.all([
-        getFoods(),
-        getRestaurants(),
+        getFoods({ page: 1 }, { signal: controller.signal }),
+        getRestaurants({ page: 1 }, { signal: controller.signal }),
         checkSwiggyMcpStatus()
       ]);
+      if (reqId !== requestIdRef.current) return;
       setFoods(foodsRes.items);
       setRestaurants(restRes.items);
+      setFoodsPagination(foodsRes.pagination || INITIAL_PAGINATION);
+      setRestaurantsPagination(restRes.pagination || INITIAL_PAGINATION);
       setDataSource(foodsRes.source === "api" && restRes.source === "api" ? "api" : "demo");
       setMcpStatus({
         checked: true,
@@ -74,15 +106,74 @@ export default function FoodDiscovery() {
         details: mcpRes.details
       });
     } catch (error) {
+      if (reqId !== requestIdRef.current || error?.name === "AbortError") return;
       setErrorMessage(error.message || "Unable to load campus food discovery data.");
     } finally {
-      setIsLoading(false);
+      if (reqId === requestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadDiscoveryData();
+    return () => {
+      requestIdRef.current += 1;
+      abortControllerRef.current?.abort();
+      moreFoodsAbortRef.current?.abort();
+      moreRestAbortRef.current?.abort();
+    };
   }, [loadDiscoveryData]);
+
+  async function loadMoreFoods() {
+    if (isLoadingMoreFoods || !foodsPagination.hasMore) return;
+    moreFoodsAbortRef.current?.abort();
+    const controller = new AbortController();
+    moreFoodsAbortRef.current = controller;
+    const activeReqId = requestIdRef.current;
+
+    setIsLoadingMoreFoods(true);
+    setLoadMoreError("");
+    try {
+      const nextPage = foodsPagination.page + 1;
+      const res = await getFoods({ page: nextPage }, { signal: controller.signal });
+      if (activeReqId !== requestIdRef.current) return;
+      setFoods((prev) => mergeUniqueById(prev, res.items));
+      setFoodsPagination(res.pagination || INITIAL_PAGINATION);
+    } catch (error) {
+      if (activeReqId !== requestIdRef.current || error?.name === "AbortError") return;
+      setLoadMoreError(error.message || "Could not load more dishes right now.");
+    } finally {
+      if (activeReqId === requestIdRef.current) {
+        setIsLoadingMoreFoods(false);
+      }
+    }
+  }
+
+  async function loadMoreRestaurants() {
+    if (isLoadingMoreRestaurants || !restaurantsPagination.hasMore) return;
+    moreRestAbortRef.current?.abort();
+    const controller = new AbortController();
+    moreRestAbortRef.current = controller;
+    const activeReqId = requestIdRef.current;
+
+    setIsLoadingMoreRestaurants(true);
+    setLoadMoreError("");
+    try {
+      const nextPage = restaurantsPagination.page + 1;
+      const res = await getRestaurants({ page: nextPage }, { signal: controller.signal });
+      if (activeReqId !== requestIdRef.current) return;
+      setRestaurants((prev) => mergeUniqueById(prev, res.items));
+      setRestaurantsPagination(res.pagination || INITIAL_PAGINATION);
+    } catch (error) {
+      if (activeReqId !== requestIdRef.current || error?.name === "AbortError") return;
+      setLoadMoreError(error.message || "Could not load more restaurants right now.");
+    } finally {
+      if (activeReqId === requestIdRef.current) {
+        setIsLoadingMoreRestaurants(false);
+      }
+    }
+  }
 
   const filteredFoods = useMemo(
     () =>
@@ -161,9 +252,9 @@ export default function FoodDiscovery() {
         {/* Status Banners */}
         {dataSource === "demo" && (
           <div className="cb-demo-banner" role="status">
-            <strong>Demonstration Preview Data:</strong> Live restaurant and menu endpoints (
-            <code>GET /api/food</code>, <code>GET /api/restaurants</code>) are pending
-            backend integration from Developer 2. Showing clearly labelled campus demo items.
+            <strong>Fallback Preview Data:</strong> Could not reach the live restaurant and
+            menu endpoints (<code>GET /api/food</code>, <code>GET /api/restaurants</code>) or
+            no backend server is responding. Showing clearly labelled campus demo items.
           </div>
         )}
 
@@ -263,6 +354,14 @@ export default function FoodDiscovery() {
                 <>
                   Showing <strong>{showFoods ? filteredFoods.length : 0}</strong> dishes and{" "}
                   <strong>{showRestaurants ? filteredRestaurants.length : 0}</strong> restaurants
+                  {dataSource === "api" &&
+                    (foodsPagination.hasMore || restaurantsPagination.hasMore) && (
+                      <>
+                        {" "}
+                        (loaded {foods.length}/{foodsPagination.total} dishes,{" "}
+                        {restaurants.length}/{restaurantsPagination.total} restaurants)
+                      </>
+                    )}
                 </>
               )}
             </span>
@@ -289,6 +388,12 @@ export default function FoodDiscovery() {
             <button type="button" className="cb-link-btn" onClick={loadDiscoveryData}>
               Retry
             </button>
+          </div>
+        )}
+
+        {!isLoading && !errorMessage && loadMoreError && (
+          <div className="cb-alert cb-alert-error" role="alert">
+            {loadMoreError}
           </div>
         )}
 
@@ -336,6 +441,20 @@ export default function FoodDiscovery() {
                 />
               ))}
             </div>
+            {dataSource === "api" && foodsPagination.hasMore && (
+              <div className="cb-placeholder-actions" style={{ marginTop: "18px" }}>
+                <button
+                  type="button"
+                  className="cb-btn cb-btn-secondary"
+                  onClick={loadMoreFoods}
+                  disabled={isLoadingMoreFoods}
+                >
+                  {isLoadingMoreFoods
+                    ? "Loading more dishes..."
+                    : `Load More Dishes (${foods.length} of ${foodsPagination.total} loaded)`}
+                </button>
+              </div>
+            )}
           </section>
         )}
 
@@ -359,6 +478,20 @@ export default function FoodDiscovery() {
                 />
               ))}
             </div>
+            {dataSource === "api" && restaurantsPagination.hasMore && (
+              <div className="cb-placeholder-actions" style={{ marginTop: "18px" }}>
+                <button
+                  type="button"
+                  className="cb-btn cb-btn-secondary"
+                  onClick={loadMoreRestaurants}
+                  disabled={isLoadingMoreRestaurants}
+                >
+                  {isLoadingMoreRestaurants
+                    ? "Loading more restaurants..."
+                    : `Load More Restaurants (${restaurants.length} of ${restaurantsPagination.total} loaded)`}
+                </button>
+              </div>
+            )}
           </section>
         )}
 

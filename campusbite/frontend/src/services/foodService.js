@@ -169,18 +169,65 @@ export function buildAvailableCuisines(foods = [], restaurants = []) {
   return combined;
 }
 
+function buildPaginationMeta(data, itemsCount, fallbackPage = 1, fallbackLimit = 100) {
+  const page = Number.isInteger(Number(data?.page)) && Number(data.page) >= 1
+    ? Number(data.page)
+    : fallbackPage;
+  const limit = Number.isInteger(Number(data?.limit)) && Number(data.limit) >= 1
+    ? Number(data.limit)
+    : fallbackLimit;
+  const total = Number.isFinite(Number(data?.total))
+    ? Number(data.total)
+    : itemsCount;
+  const totalPages = Number.isInteger(Number(data?.totalPages)) && Number(data.totalPages) >= 1
+    ? Number(data.totalPages)
+    : 1;
+
+  return {
+    total,
+    page,
+    totalPages,
+    limit,
+    hasMore: page < totalPages
+  };
+}
+
 /**
  * Fetch food items from Developer 2's GET /api/food endpoint.
  * Falls back to clearly marked demonstration data only when backend is unreachable or 404.
  */
-export async function getFoods(filters = {}) {
+export async function getFoods(filters = {}, requestOptions = {}) {
+  const limit = filters.limit ?? 100;
+  const page = filters.page ?? 1;
+  const { signal } = requestOptions;
+
   try {
-    const data = await apiRequest(`/food${buildQuery({ limit: 100, ...filters })}`);
+    const data = await apiRequest(
+      `/food${buildQuery({ limit, page, ...filters })}`,
+      signal ? { signal } : {}
+    );
     const items = extractItems(data, ["foods", "items", "data"]).map(normalizeFoodItem);
-    return { items, source: "api" };
+    return {
+      items,
+      source: "api",
+      pagination: buildPaginationMeta(data, items.length, page, limit)
+    };
   } catch (error) {
+    if (error?.name === "AbortError") {
+      throw error;
+    }
     if (!error.status || error.status === 404) {
-      return { items: DEMO_FOODS, source: "demo" };
+      return {
+        items: DEMO_FOODS,
+        source: "demo",
+        pagination: {
+          total: DEMO_FOODS.length,
+          page: 1,
+          totalPages: 1,
+          limit,
+          hasMore: false
+        }
+      };
     }
     throw error;
   }
@@ -215,26 +262,10 @@ export async function getFoodsByBudget({
       signal ? { signal } : {}
     );
     const items = extractItems(data, ["foods", "items", "data"]).map(normalizeFoodItem);
-    const currentPage = Number.isInteger(Number(data?.page)) && Number(data.page) >= 1
-      ? Number(data.page)
-      : page;
-    const total = Number.isFinite(Number(data?.total))
-      ? Number(data.total)
-      : items.length;
-    const totalPages = Number.isInteger(Number(data?.totalPages)) && Number(data.totalPages) >= 1
-      ? Number(data.totalPages)
-      : 1;
-
     return {
       items,
       source: "api",
-      pagination: {
-        total,
-        page: currentPage,
-        totalPages,
-        limit,
-        hasMore: currentPage < totalPages
-      }
+      pagination: buildPaginationMeta(data, items.length, page, limit)
     };
   } catch (error) {
     if (error?.name === "AbortError") {
@@ -276,14 +307,38 @@ export async function getFoodsByBudget({
  * Fetch restaurants from Developer 2's GET /api/restaurants endpoint.
  * Falls back to clearly marked demonstration data only when backend is unreachable or 404.
  */
-export async function getRestaurants(filters = {}) {
+export async function getRestaurants(filters = {}, requestOptions = {}) {
+  const limit = filters.limit ?? 100;
+  const page = filters.page ?? 1;
+  const { signal } = requestOptions;
+
   try {
-    const data = await apiRequest(`/restaurants${buildQuery({ limit: 100, ...filters })}`);
+    const data = await apiRequest(
+      `/restaurants${buildQuery({ limit, page, ...filters })}`,
+      signal ? { signal } : {}
+    );
     const items = extractItems(data, ["restaurants", "items", "data"]).map(normalizeRestaurantItem);
-    return { items, source: "api" };
+    return {
+      items,
+      source: "api",
+      pagination: buildPaginationMeta(data, items.length, page, limit)
+    };
   } catch (error) {
+    if (error?.name === "AbortError") {
+      throw error;
+    }
     if (!error.status || error.status === 404) {
-      return { items: DEMO_RESTAURANTS, source: "demo" };
+      return {
+        items: DEMO_RESTAURANTS,
+        source: "demo",
+        pagination: {
+          total: DEMO_RESTAURANTS.length,
+          page: 1,
+          totalPages: 1,
+          limit,
+          hasMore: false
+        }
+      };
     }
     throw error;
   }
