@@ -497,6 +497,15 @@ describe("CampusBite Core Backend API", () => {
     assert.equal(noBodyJoin.data.success, false);
     assert.equal(noBodyJoin.data.message, "Invite code is required.");
 
+    const nullBodyJoin = await apiRequest("/groups/join", {
+      method: "POST",
+      token: student2Token,
+      rawBody: "null"
+    });
+    assert.equal(nullBodyJoin.status, 400);
+    assert.equal(nullBodyJoin.data.success, false);
+    assert.equal(nullBodyJoin.data.message, "Invalid JSON payload in request body.");
+
     const missingJoinCode = await apiRequest("/groups/join", {
       method: "POST",
       token: student2Token,
