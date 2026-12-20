@@ -197,7 +197,7 @@ async function joinGroupInternal(group, student, body) {
 }
 
 export const joinGroup = asyncHandler(async (req, res) => {
-  const { inviteCode } = req.body;
+  const { inviteCode } = req.body || {};
   if (!inviteCode || typeof inviteCode !== "string" || !inviteCode.trim()) {
     throw new ApiError(400, "Invite code is required.");
   }
@@ -218,15 +218,18 @@ export const joinGroupById = asyncHandler(async (req, res) => {
   const { id } = req.params;
   assertValidObjectId(id, "group id");
 
+  const { inviteCode } = req.body || {};
+  if (!inviteCode || typeof inviteCode !== "string" || !inviteCode.trim()) {
+    throw new ApiError(400, "Invite code is required.");
+  }
+
   const group = await Group.findById(id);
   if (!group) {
     throw new ApiError(404, "Group not found.");
   }
-  if (req.body.inviteCode) {
-    const supplied = String(req.body.inviteCode).trim().toUpperCase();
-    if (supplied !== group.inviteCode) {
-      throw new ApiError(400, "Invalid invite code for this group.");
-    }
+  const supplied = inviteCode.trim().toUpperCase();
+  if (supplied !== group.inviteCode) {
+    throw new ApiError(400, "Invalid invite code for this group.");
   }
 
   const populatedGroup = await joinGroupInternal(group, req.student, req.body);

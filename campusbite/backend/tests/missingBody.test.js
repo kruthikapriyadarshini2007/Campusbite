@@ -13,6 +13,7 @@ let server;
 let baseUrl;
 let token;
 let token2;
+let token3;
 let groupId;
 let groupInviteCode;
 let cuisineRequestId;
@@ -68,6 +69,7 @@ describe("Frontend-used write endpoints: missing-body, JSON null, and valid-requ
   const suffix = Date.now();
   const primaryEmail = `bodyguard_${suffix}@sru.edu.in`;
   const secondaryEmail = `bodyguard2_${suffix}@sru.edu.in`;
+  const tertiaryEmail = `bodyguard3_${suffix}@sru.edu.in`;
 
   test("Valid signup, login, and profile update succeed while keeping auth/RBAC intact", async () => {
     const signupRes = await apiRequest("/auth/signup", {
@@ -98,6 +100,19 @@ describe("Frontend-used write endpoints: missing-body, JSON null, and valid-requ
     assert.equal(signup2Res.status, 201);
     token2 = signup2Res.data.token;
     createdStudentIds.push(signup2Res.data.student._id);
+
+    const signup3Res = await apiRequest("/auth/signup", {
+      method: "POST",
+      body: {
+        name: "Body Guard Member Three",
+        email: tertiaryEmail,
+        password: "Password123",
+        campus: "SR University"
+      }
+    });
+    assert.equal(signup3Res.status, 201);
+    token3 = signup3Res.data.token;
+    createdStudentIds.push(signup3Res.data.student._id);
 
     const loginRes = await apiRequest("/auth/login", {
       method: "POST",
@@ -245,6 +260,145 @@ describe("Frontend-used write endpoints: missing-body, JSON null, and valid-requ
     assert.equal(nullBody.status, 400);
     assert.equal(nullBody.data.success, false);
     assert.equal(nullBody.data.message, "Invalid JSON payload in request body.");
+  });
+
+  test("POST /api/groups/join enforces invite code and handles missing/null/invalid bodies safely", async () => {
+    const noBody = await apiRequest("/groups/join", { method: "POST", authToken: token2 });
+    assert.equal(noBody.status, 400);
+    assert.equal(noBody.data.success, false);
+    assert.equal(noBody.data.message, "Invite code is required.");
+
+    const nullBody = await apiRequest("/groups/join", {
+      method: "POST",
+      authToken: token2,
+      rawBody: "null"
+    });
+    assert.equal(nullBody.status, 400);
+    assert.equal(nullBody.data.success, false);
+    assert.equal(nullBody.data.message, "Invalid JSON payload in request body.");
+
+    const missingCode = await apiRequest("/groups/join", {
+      method: "POST",
+      authToken: token2,
+      body: {}
+    });
+    assert.equal(missingCode.status, 400);
+    assert.equal(missingCode.data.message, "Invite code is required.");
+
+    const emptyCode = await apiRequest("/groups/join", {
+      method: "POST",
+      authToken: token2,
+      body: { inviteCode: "" }
+    });
+    assert.equal(emptyCode.status, 400);
+    assert.equal(emptyCode.data.message, "Invite code is required.");
+
+    const whitespaceCode = await apiRequest("/groups/join", {
+      method: "POST",
+      authToken: token2,
+      body: { inviteCode: "   " }
+    });
+    assert.equal(whitespaceCode.status, 400);
+    assert.equal(whitespaceCode.data.message, "Invite code is required.");
+
+    const nonStringCode = await apiRequest("/groups/join", {
+      method: "POST",
+      authToken: token2,
+      body: { inviteCode: 12345 }
+    });
+    assert.equal(nonStringCode.status, 400);
+    assert.equal(nonStringCode.data.message, "Invite code is required.");
+
+    const wrongCode = await apiRequest("/groups/join", {
+      method: "POST",
+      authToken: token2,
+      body: { inviteCode: "WRONG1" }
+    });
+    assert.equal(wrongCode.status, 404);
+    assert.equal(wrongCode.data.success, false);
+
+    const dupJoin = await apiRequest("/groups/join", {
+      method: "POST",
+      authToken: token2,
+      body: { inviteCode: groupInviteCode }
+    });
+    assert.equal(dupJoin.status, 409);
+  });
+
+  test("POST /api/groups/:id/join enforces invite code and handles missing/null/invalid bodies safely", async () => {
+    const noBody = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      authToken: token3
+    });
+    assert.equal(noBody.status, 400);
+    assert.equal(noBody.data.success, false);
+    assert.equal(noBody.data.message, "Invite code is required.");
+
+    const nullBody = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      authToken: token3,
+      rawBody: "null"
+    });
+    assert.equal(nullBody.status, 400);
+    assert.equal(nullBody.data.success, false);
+    assert.equal(nullBody.data.message, "Invalid JSON payload in request body.");
+
+    const missingCode = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      authToken: token3,
+      body: {}
+    });
+    assert.equal(missingCode.status, 400);
+    assert.equal(missingCode.data.message, "Invite code is required.");
+
+    const emptyCode = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      authToken: token3,
+      body: { inviteCode: "" }
+    });
+    assert.equal(emptyCode.status, 400);
+    assert.equal(emptyCode.data.message, "Invite code is required.");
+
+    const whitespaceCode = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      authToken: token3,
+      body: { inviteCode: "   " }
+    });
+    assert.equal(whitespaceCode.status, 400);
+    assert.equal(whitespaceCode.data.message, "Invite code is required.");
+
+    const nonStringCode = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      authToken: token3,
+      body: { inviteCode: 12345 }
+    });
+    assert.equal(nonStringCode.status, 400);
+    assert.equal(nonStringCode.data.message, "Invite code is required.");
+
+    const wrongCode = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      authToken: token3,
+      body: { inviteCode: "WRONG1" }
+    });
+    assert.equal(wrongCode.status, 400);
+    assert.equal(wrongCode.data.message, "Invalid invite code for this group.");
+
+    const stillOutsider = await apiRequest(`/groups/${groupId}`, { authToken: token3 });
+    assert.equal(stillOutsider.status, 403);
+
+    const validJoinById = await apiRequest(`/groups/${groupId}/join`, {
+      method: "POST",
+      authToken: token3,
+      body: {
+        inviteCode: groupInviteCode.toLowerCase(),
+        budget: 110,
+        dietaryPreference: "vegetarian"
+      }
+    });
+    assert.equal(validJoinById.status, 200);
+    assert.equal(validJoinById.data.success, true);
+    assert.equal(validJoinById.data.budgetSummary.memberCount, 3);
+    assert.equal(validJoinById.data.budgetSummary.combinedBudget, 440);
   });
 
   test("POST /api/cuisines/request rejects missing and JSON null bodies with 400", async () => {
