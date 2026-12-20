@@ -1,3 +1,5 @@
+import { getFoodRatingInfo } from "../services/foodService.js";
+
 const DEFAULT_FOOD_FALLBACK =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 240'%3E%3Crect width='400' height='240' fill='%23FFF2E3'/%3E%3Ccircle cx='200' cy='120' r='58' fill='%23FFFFFF' stroke='%230B2545' stroke-width='4'/%3E%3Ccircle cx='200' cy='120' r='38' fill='%23F28C28' opacity='0.88'/%3E%3C/svg%3E";
 
@@ -20,6 +22,7 @@ export default function FoodCard({ food, onViewDetails }) {
     food.restaurantName ||
     "Campus Kitchen";
   const dietaryMeta = getDietaryMeta(food.dietaryType);
+  const ratingInfo = getFoodRatingInfo(food);
   const hasAvailability = typeof food.isAvailable === "boolean";
   const imageSrc = food.image || DEFAULT_FOOD_FALLBACK;
   const imageAlt = food.imageAlt || `${food.name} (${food.cuisine}) from ${restaurantName}`;
@@ -58,9 +61,18 @@ export default function FoodCard({ food, onViewDetails }) {
         <p className="cb-food-restaurant">{restaurantName}</p>
 
         <div className="cb-food-stats">
-          {food.rating !== undefined && food.rating !== null && (
-            <span className="cb-rating-pill" aria-label={`Rated ${food.rating} out of 5`}>
-              ★ {food.rating}
+          {ratingInfo && (
+            <span
+              className="cb-rating-pill"
+              title={ratingInfo.isRestaurantRating ? "Restaurant rating" : undefined}
+              aria-label={
+                ratingInfo.isRestaurantRating
+                  ? `Restaurant rated ${ratingInfo.value} out of 5`
+                  : `Rated ${ratingInfo.value} out of 5`
+              }
+            >
+              ★ {ratingInfo.value}
+              {ratingInfo.isRestaurantRating ? " Restaurant" : ""}
             </span>
           )}
           {hasAvailability && (

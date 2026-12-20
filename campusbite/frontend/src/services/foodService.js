@@ -58,9 +58,65 @@ function matchFoodPhoto(food) {
   return null;
 }
 
+export function parseValidRating(value) {
+  if (
+    (typeof value !== "number" && typeof value !== "string") ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    return null;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0 || num > 5) {
+    return null;
+  }
+  return num;
+}
+
+/**
+ * Resolve rating metadata for a food item without inventing dish ratings:
+ * - Uses food.rating only when an explicit valid food rating exists (e.g., demo items).
+ * - Otherwise uses restaurant.rating only when populated on food.restaurant (or normalized restaurantRating).
+ */
+export function getFoodRatingInfo(food) {
+  const dishRating = parseValidRating(food?.rating);
+  if (dishRating !== null) {
+    return { value: dishRating, isRestaurantRating: false };
+  }
+
+  const populatedRestaurantRating =
+    food?.restaurant && typeof food.restaurant === "object"
+      ? parseValidRating(food.restaurant.rating)
+      : null;
+  const restaurantRating = populatedRestaurantRating ?? parseValidRating(food?.restaurantRating);
+
+  if (restaurantRating !== null) {
+    return { value: restaurantRating, isRestaurantRating: true };
+  }
+
+  return null;
+}
+
+export function compareFoodsByRatingDesc(a, b) {
+  const aRating = getFoodRatingInfo(a)?.value ?? null;
+  const bRating = getFoodRatingInfo(b)?.value ?? null;
+
+  if (aRating === null && bRating === null) return 0;
+  if (aRating === null) return 1;
+  if (bRating === null) return -1;
+  return bRating - aRating;
+}
+
 function normalizeFoodItem(food) {
+  const dishRating = parseValidRating(food?.rating);
+  const restaurantRating =
+    food?.restaurant && typeof food.restaurant === "object"
+      ? parseValidRating(food.restaurant.rating)
+      : null;
+
   return {
     ...food,
+    rating: dishRating,
+    restaurantRating,
     image: matchFoodPhoto(food),
     prepTimeMinutes: food.prepTimeMinutes ?? food.preparationTimeMins ?? null
   };
@@ -79,6 +135,7 @@ function normalizeRestaurantItem(restaurant) {
 
   return {
     ...restaurant,
+    rating: parseValidRating(restaurant?.rating),
     image: fallbackImage,
     priceInfo: restaurant.priceInfo || restaurant.location || restaurant.address || null
   };
@@ -133,9 +190,18 @@ export async function getFoods(filters = {}) {
  * Fetch budget-filtered food items via Developer 2's GET /api/food endpoint.
  * Maps vegetarian filter to backend `veg=true` so both vegetarian and vegan items match.
  */
-export async function getFoodsByBudget({ maxPrice, cuisine, dietaryType } = {}) {
-  const params = { limit: 100 };
-  if (maxPrice !== undefined && maxPrice !== "") params.maxPrice = maxPrice;
+export async function getFoodsByBudget({
+  minPrice,
+  maxPrice,
+  cuisine,
+  dietaryType,
+  page = 1,
+  signal
+} = {}) {
+  const limit = 100;
+  const params = { limit, page };
+  if (minPrice !== undefined && minPrice !== null && minPrice !== "") params.minPrice = minPrice;
+  if (maxPrice !== undefined && maxPrice !== null && maxPrice !== "") params.maxPrice = maxPrice;
   if (cuisine && cuisine !== "All") params.cuisine = cuisine;
   if (dietaryType === "vegetarian") {
     params.veg = "true";
@@ -144,14 +210,43 @@ export async function getFoodsByBudget({ maxPrice, cuisine, dietaryType } = {}) 
   }
 
   try {
-    const data = await apiRequest(`/food${buildQuery(params)}`);
+    const data = await apiRequest(
+      `/food${buildQuery(params)}`,
+      signal ? { signal } : {}
+    );
     const items = extractItems(data, ["foods", "items", "data"]).map(normalizeFoodItem);
-    return { items, source: "api" };
+    const currentPage = Number.isInteger(Number(data?.page)) && Number(data.page) >= 1
+      ? Number(data.page)
+      : page;
+    const total = Number.isFinite(Number(data?.total))
+      ? Number(data.total)
+      : items.length;
+    const totalPages = Number.isInteger(Number(data?.totalPages)) && Number(data.totalPages) >= 1
+      ? Number(data.totalPages)
+      : 1;
+
+    return {
+      items,
+      source: "api",
+      pagination: {
+        total,
+        page: currentPage,
+        totalPages,
+        limit,
+        hasMore: currentPage < totalPages
+      }
+    };
   } catch (error) {
+    if (error?.name === "AbortError") {
+      throw error;
+    }
     if (!error.status || error.status === 404) {
+      const floor = minPrice !== undefined && minPrice !== "" ? Number(minPrice) : -Infinity;
       const cap = maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : Infinity;
       const items = DEMO_FOODS.filter((food) => {
-        const withinPrice = Number.isFinite(cap) ? Number(food.price) <= cap : true;
+        const price = Number(food.price);
+        const withinFloor = Number.isFinite(floor) ? price >= floor : true;
+        const withinCap = Number.isFinite(cap) ? price <= cap : true;
         const matchesCuisine = !cuisine || cuisine === "All" || food.cuisine === cuisine;
         const matchesDiet =
           !dietaryType ||
@@ -159,9 +254,19 @@ export async function getFoodsByBudget({ maxPrice, cuisine, dietaryType } = {}) 
           (dietaryType === "vegetarian"
             ? food.dietaryType === "vegetarian" || food.dietaryType === "vegan"
             : food.dietaryType === dietaryType);
-        return withinPrice && matchesCuisine && matchesDiet;
+        return withinFloor && withinCap && matchesCuisine && matchesDiet;
       });
-      return { items, source: "demo" };
+      return {
+        items,
+        source: "demo",
+        pagination: {
+          total: items.length,
+          page: 1,
+          totalPages: 1,
+          limit,
+          hasMore: false
+        }
+      };
     }
     throw error;
   }
@@ -185,19 +290,11 @@ export async function getRestaurants(filters = {}) {
 }
 
 /**
- * Fetch timetable break recommendations from GET /api/timetable/recommendations when available.
- * Uses clearly marked demo timetable preview when timetable backend route is not yet implemented.
+ * Return the demonstration timetable break preview directly while the backend
+ * timetable recommendations endpoint is not implemented.
  */
 export async function getTimetableRecommendations() {
-  try {
-    const data = await apiRequest("/timetable/recommendations");
-    return { timetable: data, source: "api" };
-  } catch (error) {
-    if (!error.status || error.status === 404 || error.status === 401) {
-      return { timetable: DEMO_TIMETABLE, source: "demo" };
-    }
-    throw error;
-  }
+  return { timetable: DEMO_TIMETABLE, source: "demo" };
 }
 
 /**

@@ -174,11 +174,8 @@ export function filterRestaurants(
       });
     }
 
-    if (hasDietFilter) {
-      if (Array.isArray(restaurant.dietaryTypes)) {
-        return restaurant.dietaryTypes.some((d) => matchesDietFilter(d, dietFilter));
-      }
-      return false;
+    if (hasDietFilter && Array.isArray(restaurant.dietaryTypes) && restaurant.dietaryTypes.length > 0) {
+      return restaurant.dietaryTypes.some((d) => matchesDietFilter(d, dietFilter));
     }
 
     return true;
