@@ -185,19 +185,11 @@ export async function getRestaurants(filters = {}) {
 }
 
 /**
- * Fetch timetable break recommendations from GET /api/timetable/recommendations when available.
- * Uses clearly marked demo timetable preview when timetable backend route is not yet implemented.
+ * Return the demonstration timetable break preview directly while the backend
+ * timetable recommendations endpoint is not implemented.
  */
 export async function getTimetableRecommendations() {
-  try {
-    const data = await apiRequest("/timetable/recommendations");
-    return { timetable: data, source: "api" };
-  } catch (error) {
-    if (!error.status || error.status === 404 || error.status === 401) {
-      return { timetable: DEMO_TIMETABLE, source: "demo" };
-    }
-    throw error;
-  }
+  return { timetable: DEMO_TIMETABLE, source: "demo" };
 }
 
 /**
