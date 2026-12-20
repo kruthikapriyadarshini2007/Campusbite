@@ -489,6 +489,14 @@ describe("CampusBite Core Backend API", () => {
     groupInviteCode = createdGroup.data.group.inviteCode;
     createdGroupIds.push(groupId);
 
+    const noBodyJoin = await apiRequest("/groups/join", {
+      method: "POST",
+      token: student2Token
+    });
+    assert.equal(noBodyJoin.status, 400);
+    assert.equal(noBodyJoin.data.success, false);
+    assert.equal(noBodyJoin.data.message, "Invite code is required.");
+
     const missingJoinCode = await apiRequest("/groups/join", {
       method: "POST",
       token: student2Token,

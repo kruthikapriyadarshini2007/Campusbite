@@ -196,7 +196,7 @@ async function joinGroupInternal(group, student, body) {
 }
 
 export const joinGroup = asyncHandler(async (req, res) => {
-  const { inviteCode } = req.body;
+  const { inviteCode } = req.body || {};
   if (!inviteCode || typeof inviteCode !== "string" || !inviteCode.trim()) {
     throw new ApiError(400, "Invite code is required.");
   }
