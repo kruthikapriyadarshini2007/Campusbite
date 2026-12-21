@@ -1,10 +1,7 @@
-import chickenTikkaBowlImg from "../assets/chicken-tikka-bowl.jpg";
 import idliSambarImg from "../assets/idli-sambar.jpg";
 import masalaDosaImg from "../assets/masala-dosa.jpg";
 import paneerBowlImg from "../assets/paneer-bowl.jpg";
-import punuguluChaiImg from "../assets/punugulu-chai.jpg";
 import quinoaChickpeaBowlImg from "../assets/quinoa-chickpea-bowl.jpg";
-import schezwanFriedRiceImg from "../assets/schezwan-fried-rice.jpg";
 import vegBurgerFriesImg from "../assets/veg-burger-fries.jpg";
 import vegHakkaNoodlesImg from "../assets/veg-hakka-noodles.jpg";
 import {
@@ -13,7 +10,16 @@ import {
   DEMO_TIMETABLE
 } from "../data/demoCampusData.js";
 import { CUISINE_OPTIONS } from "./profileService.js";
-import { apiRequest } from "./api.js";
+import {
+  apiRequest,
+  disconnectSwiggyAccount,
+  getSwiggyAddresses,
+  getSwiggyPartnerInsights,
+  getSwiggyStatus,
+  searchSwiggyRestaurants,
+  startSwiggyOAuth
+} from "./api.js";
+import { validateLiveSwiggySearchPayload } from "../utils/swiggyHelpers.js";
 
 function buildQuery(params = {}) {
   const search = new URLSearchParams();
@@ -37,25 +43,23 @@ function extractItems(data, keys) {
   return [];
 }
 
-function matchFoodPhoto(food) {
-  if (food.image) return food.image;
-  if (food.imageUrl && String(food.imageUrl).trim()) return food.imageUrl.trim();
+const VERIFIED_FOOD_PHOTOS = {
+  "masala dosa": masalaDosaImg,
+  "idli sambar plate": idliSambarImg,
+  "veg hakka noodles": vegHakkaNoodlesImg
+};
 
-  const name = String(food.name || "").toLowerCase();
-  if (name.includes("dosa")) return masalaDosaImg;
-  if (name.includes("idli")) return idliSambarImg;
-  if (name.includes("noodle")) return vegHakkaNoodlesImg;
-  if (name.includes("fried rice") || name.includes("biryani")) return schezwanFriedRiceImg;
-  if (name.includes("paneer") || name.includes("meals")) return paneerBowlImg;
-  if (name.includes("chicken") || name.includes("shawarma")) return chickenTikkaBowlImg;
-  if (name.includes("roll") || name.includes("sandwich") || name.includes("burger")) return vegBurgerFriesImg;
-  if (name.includes("coffee") || name.includes("shake") || name.includes("chai") || name.includes("punugulu")) {
-    return punuguluChaiImg;
-  }
-  if (name.includes("manchurian") || name.includes("quinoa") || name.includes("salad")) {
-    return quinoaChickpeaBowlImg;
-  }
-  return null;
+function matchFoodPhoto(food) {
+  const explicitImage =
+    typeof food?.image === "string" ? food.image.trim() : food?.image || "";
+  if (explicitImage) return explicitImage;
+
+  const explicitUrl =
+    typeof food?.imageUrl === "string" ? food.imageUrl.trim() : "";
+  if (explicitUrl) return explicitUrl;
+
+  const normalizedName = String(food?.name || "").trim().toLowerCase();
+  return VERIFIED_FOOD_PHOTOS[normalizedName] || null;
 }
 
 export function parseValidRating(value) {
@@ -353,22 +357,54 @@ export async function getTimetableRecommendations() {
 }
 
 /**
- * Check Swiggy MCP availability via Developer 2's GET /api/integrations/swiggy/status endpoint.
+ * Check Swiggy MCP availability via GET /api/integrations/swiggy/status.
  */
-export async function checkSwiggyMcpStatus() {
+export async function checkSwiggyMcpStatus(options = {}) {
   try {
-    const data = await apiRequest("/integrations/swiggy/status");
+    const data = await getSwiggyStatus(options);
     const integration = data?.integration || data;
     return {
       available: Boolean(integration?.liveAvailable),
       details: integration,
-      source: "api"
+      source: "api",
+      error: ""
     };
-  } catch {
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw error;
+    }
     return {
       available: false,
       details: null,
-      source: "fallback"
+      source: "error",
+      error: error?.message || "Unable to check Swiggy MCP connection status."
     };
   }
+}
+
+export async function beginSwiggyOAuth() {
+  return startSwiggyOAuth();
+}
+
+export async function disconnectSwiggySession() {
+  return disconnectSwiggyAccount();
+}
+
+export async function fetchSwiggyAddresses(options = {}) {
+  return getSwiggyAddresses(options);
+}
+
+export async function searchLiveSwiggyRestaurants(params = {}) {
+  const response = await searchSwiggyRestaurants(params);
+  const validated = validateLiveSwiggySearchPayload(response);
+  if (!validated.isLive) {
+    throw new Error(
+      "Live Swiggy restaurant verification failed: response did not confirm source 'swiggy-mcp' and liveSwiggyData: true."
+    );
+  }
+  return validated;
+}
+
+export async function fetchSwiggyPartnerInsights(options = {}) {
+  return getSwiggyPartnerInsights(options);
 }

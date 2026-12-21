@@ -342,8 +342,10 @@ export async function performCuisineVote({
     let removeIfMissing = false;
     let syncHasVoted;
 
-    if (error?.status === 409) {
-      syncHasVoted = true;
+    if (error?.status === 409 || error?.status === 400) {
+      if (error.status === 409) {
+        syncHasVoted = true;
+      }
       const recovery = await fetchLatestCuisineRequest(id, fetchRequestByIdFn);
       if (recovery.status === "updated") {
         refreshedRequest = recovery.request;
