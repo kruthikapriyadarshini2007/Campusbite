@@ -20,7 +20,7 @@ Node.js + Express + MongoDB Atlas REST API for **CampusBite** (*Discover what yo
    - `MONGODB_URI` — MongoDB Atlas connection string
    - `CLIENT_URL` — Allowed CORS origin(s), comma-separated (default `http://localhost:5173`)
    - `NODE_ENV` — `development` or `production`
-   - `JWT_SECRET` — Secret key for signing student JWT tokens (required in all environments)
+   - `JWT_SECRET` — Secret key for signing student JWT tokens (required in all environments; validated lazily at sign/verify time — see [Known Limitations: JWT Secret Validation](#known-limitations-jwt-secret-validation))
    - `JWT_EXPIRES_IN` — JWT expiration window (default `7d`)
    - `SWIGGY_MCP_URL` — Optional Swiggy MCP endpoint (`https://mcp.swiggy.com/food`)
    - `SWIGGY_ACCESS_TOKEN` — Optional user-scoped OAuth 2.1 Bearer token for Swiggy MCP
@@ -85,6 +85,15 @@ See [`docs/API_CONTRACT.md`](../docs/API_CONTRACT.md) for complete request/respo
   - `POST /api/cuisines`
   - `POST /api/cuisines/:id/vote`
   - `GET /api/cuisines/analytics/summary`
+
+## Known Limitations: JWT Secret Validation
+
+- **Lazy validation (no startup validation):** `JWT_SECRET` is mandatory in all environments with no hardcoded fallback, **but startup validation is not implemented**. `server.js` starts and `GET /api/health` returns `200 OK` even when `JWT_SECRET` is missing, empty, or whitespace-only. Validation occurs only inside `signAuthToken()` and `verifyAuthToken()` in `src/utils/jwt.js`, which throw `JWT_SECRET environment variable is required.` when invoked.
+- **Behavior when `JWT_SECRET` is unset or blank:**
+  - `POST /api/auth/signup`, `POST /api/auth/login`, and `requireAuth`-protected endpoints (when a Bearer token is supplied) return HTTP `500` (`Internal server error.` when `NODE_ENV=production`).
+  - During `POST /api/auth/signup`, `Student.create()` runs before `signAuthToken()`, so a missing or blank `JWT_SECRET` can leave an orphaned student record in MongoDB before returning `500`.
+  - `optionalAuth` wraps `verifyAuthToken()` in a bare `catch {}`, so a missing or blank `JWT_SECRET` error is silently ignored on optional-auth routes when a Bearer token is supplied.
+- Before running the backend locally, set a strong non-empty `JWT_SECRET` in `backend/.env` (see `.env.example`).
 
 ## Swiggy Integration Status & Limitations
 
