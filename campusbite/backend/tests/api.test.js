@@ -622,6 +622,141 @@ describe("CampusBite Core Backend API", () => {
     assert.equal(validJoinById.data.budgetSummary.combinedBudget, 460);
   });
 
+  test("GroupBite meal suggestions match campus case-insensitively and exclude mismatched campuses", async () => {
+    const otherCampusFood = await Food.create({
+      name: `Other Campus Exclusive Dish ${suffix}`,
+      campus: "Other Campus",
+      cuisine: "Chinese",
+      price: 90,
+      dietaryType: "vegetarian",
+      isAvailable: true,
+      isDemoData: true
+    });
+    createdFoodIds.push(otherCampusFood._id);
+
+    const caseInsensitiveGroup = await apiRequest("/groups", {
+      method: "POST",
+      token: student1Token,
+      body: {
+        name: `Lowercase SRU Group ${suffix}`,
+        campus: "sr university",
+        budget: 200,
+        preferredCuisines: ["Chinese"],
+        dietaryPreference: "vegetarian"
+      }
+    });
+    assert.equal(caseInsensitiveGroup.status, 201);
+    createdGroupIds.push(caseInsensitiveGroup.data.group._id);
+
+    const matchedRes = await apiRequest(
+      `/groups/${caseInsensitiveGroup.data.group._id}/suggestions`,
+      { token: student1Token }
+    );
+    assert.equal(matchedRes.status, 200);
+    assert.ok(matchedRes.data.suggestions.length >= 1);
+    assert.ok(
+      matchedRes.data.suggestions.every((item) => item.campus.toLowerCase() === "sr university")
+    );
+    assert.ok(
+      matchedRes.data.suggestions.every((item) => item._id !== otherCampusFood._id.toString())
+    );
+
+    const mismatchedGroup = await apiRequest("/groups", {
+      method: "POST",
+      token: student1Token,
+      body: {
+        name: `Mismatched Campus Group ${suffix}`,
+        campus: "warangal",
+        budget: 200,
+        preferredCuisines: ["Chinese"],
+        dietaryPreference: "vegetarian"
+      }
+    });
+    assert.equal(mismatchedGroup.status, 201);
+    createdGroupIds.push(mismatchedGroup.data.group._id);
+
+    const mismatchedRes = await apiRequest(
+      `/groups/${mismatchedGroup.data.group._id}/suggestions`,
+      { token: student1Token }
+    );
+    assert.equal(mismatchedRes.status, 200);
+    assert.equal(mismatchedRes.data.campus, "warangal");
+    assert.equal(mismatchedRes.data.suggestions.length, 0);
+    assert.equal(mismatchedRes.data.restaurantOptions.length, 0);
+    assert.equal(mismatchedRes.data.memberSuggestions[0].recommendations.length, 0);
+    assert.equal(
+      mismatchedRes.data.note,
+      "No available food records found in the database for this campus yet."
+    );
+  });
+
+  test("Signup campus value is saved and propagated when creating a group", async () => {
+    const campusStudentRes = await apiRequest("/auth/signup", {
+      method: "POST",
+      body: {
+        name: "Campus Propagation Student",
+        email: `campus_prop_${suffix}@sru.edu.in`,
+        password: "Password123",
+        college: "SR University",
+        campus: "  SR University  "
+      }
+    });
+    assert.equal(campusStudentRes.status, 201);
+    assert.equal(campusStudentRes.data.student.campus, "SR University");
+    createdStudentIds.push(campusStudentRes.data.student._id);
+
+    const propagatedGroupRes = await apiRequest("/groups", {
+      method: "POST",
+      token: campusStudentRes.data.token,
+      body: {
+        name: `Inherited Campus Group ${suffix}`,
+        budget: 200,
+        preferredCuisines: ["Chinese"],
+        dietaryPreference: "vegetarian"
+      }
+    });
+    assert.equal(propagatedGroupRes.status, 201);
+    assert.equal(propagatedGroupRes.data.group.campus, "SR University");
+    createdGroupIds.push(propagatedGroupRes.data.group._id);
+
+    const suggestionsRes = await apiRequest(
+      `/groups/${propagatedGroupRes.data.group._id}/suggestions`,
+      { token: campusStudentRes.data.token }
+    );
+    assert.equal(suggestionsRes.status, 200);
+    assert.equal(suggestionsRes.data.campus, "SR University");
+    assert.ok(suggestionsRes.data.suggestions.length >= 1);
+    assert.ok(
+      suggestionsRes.data.suggestions.every((item) => item.campus === "SR University")
+    );
+
+    const customCampusStudentRes = await apiRequest("/auth/signup", {
+      method: "POST",
+      body: {
+        name: "Custom Campus Student",
+        email: `campus_custom_${suffix}@example.edu`,
+        password: "Password123",
+        college: "Example College",
+        campus: "Custom Test Campus"
+      }
+    });
+    assert.equal(customCampusStudentRes.status, 201);
+    assert.equal(customCampusStudentRes.data.student.campus, "Custom Test Campus");
+    createdStudentIds.push(customCampusStudentRes.data.student._id);
+
+    const customGroupRes = await apiRequest("/groups", {
+      method: "POST",
+      token: customCampusStudentRes.data.token,
+      body: {
+        name: `Custom Inherited Campus Group ${suffix}`,
+        budget: 200
+      }
+    });
+    assert.equal(customGroupRes.status, 201);
+    assert.equal(customGroupRes.data.group.campus, "Custom Test Campus");
+    createdGroupIds.push(customGroupRes.data.group._id);
+  });
+
   test("Swiggy integration status reports unavailability honestly without faking live data", async () => {
     const statusRes = await apiRequest("/integrations/swiggy/status");
     assert.equal(statusRes.status, 200);
