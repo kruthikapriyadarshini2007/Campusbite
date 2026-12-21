@@ -282,11 +282,27 @@ Returns suggestions computed from real MongoDB `Food` and `Restaurant` records:
 
 ---
 
-## Swiggy Integration & Partner Insights (Member 2)
+## Swiggy Integration & Partner Insights (Member 2 / Swiggy MCP)
 
-- `GET /integrations/swiggy/status` — Honestly reports whether live Swiggy MCP (`https://mcp.swiggy.com/food` via OAuth 2.1 + PKCE) is configured (`liveAvailable: false` when unconfigured).
-- `GET /integrations/swiggy/fallback?campus=SR%20University&cuisine=Chinese&maxPrice=150` — Local database fallback (`liveSwiggyData: false`).
+- `GET /integrations/swiggy/status` (`optionalAuth`) — Honestly reports Swiggy Food MCP availability (`https://mcp.swiggy.com/food` via OAuth 2.1 + PKCE). Returns `liveAvailable: false`, `connectedForUser: false`, `mode: "unavailable_using_local_fallback"` when unconnected, or `liveAvailable: true`, `connectedForUser: true`, `mode: "connected_live_mcp"` for an authenticated student with an active Swiggy OAuth session.
+- `GET /integrations/swiggy/auth/start` (`requireAuth`) — Performs RFC 7591 Dynamic Client Registration (cached per `redirectUri`), binds a single-use 10-minute `state` to `req.user.id`, generates PKCE `S256` parameters server-side, and returns `{ success: true, authorizeUrl, redirectUri, expiresInSeconds }`. Never exposes PKCE verifiers or client secrets.
+- `GET /integrations/swiggy/callback` — Exchanges `code` + PKCE `code_verifier` for Swiggy OAuth tokens stored server-side.
+  - Browser HTML requests (`Accept` includes `text/html` without `format=json`): `302` redirects to `${CLIENT_URL}/discover?swiggy=connected` on success, or `${CLIENT_URL}/discover?swiggy=error&code=<safeCode>` on failure (`SWIGGY_OAUTH_DENIED`, `SWIGGY_OAUTH_PROVIDER_ERROR`, `SWIGGY_OAUTH_MISSING_PARAMS`, `SWIGGY_OAUTH_STATE_INVALID`, `SWIGGY_OAUTH_STATE_EXPIRED`, `SWIGGY_OAUTH_TOKEN_EXCHANGE_FAILED`, or `SWIGGY_OAUTH_CALLBACK_FAILED`).
+  - JSON/API requests (`?format=json` or non-HTML `Accept`): returns `200` `{ success: true, message, connected: true, scope }` or `400`/`502` `{ success: false, message, code }`.
+- `POST /integrations/swiggy/auth/disconnect` (`requireAuth`) — Clears the authenticated student's stored Swiggy OAuth session and returns `{ success: true, message, connected: false }`.
+- `GET /integrations/swiggy/addresses` (`requireAuth`, optional query `page` >= 1, `pageSize` 1..10) — Invokes Swiggy MCP `get_addresses` and returns `{ success: true, source: "swiggy-mcp", liveSwiggyData: true, addresses, pagination, resolution }`. Missing/expired Swiggy OAuth returns `401` with `code: "SWIGGY_AUTH_REQUIRED"` (distinct from CampusBite JWT `401` errors, which omit `code`).
+- `GET /integrations/swiggy/restaurants/search` (`requireAuth`, required `query`, optional `addressId` or valid numeric `latitude` & `longitude` pair in `[-90, 90]` / `[-180, 180]`) — Invokes Swiggy MCP `search_restaurants` (auto-resolving default address via `get_addresses` when neither `addressId` nor coordinates are supplied; rejects partial coordinates or empty coordinate mismatches with `400`). Returns `{ success: true, count, source: "swiggy-mcp", liveSwiggyData: true, query, addressId, restaurants }`.
+- `GET /integrations/swiggy/fallback?campus=SR%20University&cuisine=Chinese&maxPrice=150` (`optionalAuth`) — Public local MongoDB fallback (`source: "local-database-fallback"`, `liveSwiggyData: false`, `integrationStatus`, `note`, `restaurants`, `foods`). Uses `req.user.id` when valid CampusBite JWT auth is supplied so `integrationStatus` reflects that student's Swiggy connection; invalid/missing optional auth keeps public fallback access working.
 - `GET /integrations/swiggy/partner-insights?campus=SR%20University` — Computes unmet cuisine demand vs local restaurant coverage from CampusBite MongoDB collections (`liveSwiggyData: false`).
+
+### OAuth Token Lifecycle & Prototype Storage Limitations
+
+For this hackathon prototype, Swiggy OAuth state and session data intentionally remain in memory (no plaintext database token storage):
+- `studentSwiggyTokens`, `pendingOAuthStates`, and `registeredClientsByRedirectUri` are in-memory `Map` stores in `backend/src/services/swiggyService.js`.
+- **Server restarts** clear all connected Swiggy user sessions, pending OAuth states, and cached Dynamic Client Registration records.
+- **Refresh tokens** returned by Swiggy are stored in memory inside `studentSwiggyTokens`, **but automatic refresh-token exchange (`grant_type=refresh_token`) is not implemented**.
+- **User reconnection required:** Students must reconnect via `GET /api/integrations/swiggy/auth/start` after backend restarts, session loss, disconnect, or token expiry (`401` with `code: "SWIGGY_AUTH_REQUIRED"`).
+- **Production readiness:** Production deployment requires encrypted/secure persistent token storage, automated refresh-token lifecycle management, and Swiggy Builders Club exact-match HTTPS `redirect_uri` allowlisting.
 
 ---
 

@@ -224,7 +224,7 @@ export default function Signup() {
                     name="campus"
                     type="text"
                     className={`cb-input${errors.campus ? " is-invalid" : ""}`}
-                    placeholder="e.g., Ananthasagar, Warangal"
+                    placeholder="e.g., SR University"
                     value={form.campus}
                     onChange={handleChange}
                     aria-invalid={Boolean(errors.campus)}
