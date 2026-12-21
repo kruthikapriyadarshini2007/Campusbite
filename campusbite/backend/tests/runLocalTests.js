@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import net from "node:net";
 import { spawn } from "node:child_process";
 
@@ -43,7 +44,11 @@ async function main() {
   const childEnv = {
     ...process.env,
     MONGODB_URI: LOCAL_TEST_DB_URI,
-    TEST_MONGODB_URI: LOCAL_TEST_DB_URI
+    TEST_MONGODB_URI: LOCAL_TEST_DB_URI,
+    JWT_SECRET:
+      process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length > 0
+        ? process.env.JWT_SECRET
+        : crypto.randomBytes(32).toString("hex")
   };
 
   const child = spawn(process.execPath, ["--test", "tests/*.test.js"], {
