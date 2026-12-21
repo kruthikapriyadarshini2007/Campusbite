@@ -1,3 +1,5 @@
+import { parseValidCoordinates } from "../utils/swiggyHelpers.js";
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 const AUTH_STORAGE_KEY = "campusbite_auth";
 const PROFILE_PREVIEW_KEY = "campusbite_profile_preview";
@@ -102,16 +104,20 @@ export async function apiRequest(path, options = {}) {
   });
 
   if (!response.ok) {
-    if (response.status === 401 && hasToken) {
+    const isSwiggyAuthRequired = data?.code === "SWIGGY_AUTH_REQUIRED";
+    if (response.status === 401 && hasToken && !isSwiggyAuthRequired) {
       clearStoredSession();
       window.dispatchEvent(new Event("campusbite-auth-change"));
     }
     const error = new Error(
-      response.status === 401 && hasToken
+      response.status === 401 && hasToken && !isSwiggyAuthRequired
         ? data.message || "Your session has expired. Please log in again."
         : data.message || `Request failed (${response.status})`
     );
     error.status = response.status;
+    if (typeof data?.code === "string" && data.code) {
+      error.code = data.code;
+    }
     error.data = data;
     throw error;
   }
@@ -321,6 +327,90 @@ export function getDemandAnalytics(campus, options = {}) {
     `/demand/analytics${buildQuery({
       campus: normalizeCampus(campus),
       limit: normalizeLimit(limit, MAX_REQUEST_LIMIT)
+    })}`,
+    signal ? { signal } : {}
+  );
+}
+
+/* ---------- Swiggy Food MCP Integration (Member 4) ---------- */
+
+export function getSwiggyStatus({ signal } = {}) {
+  return apiRequest("/integrations/swiggy/status", signal ? { signal } : {});
+}
+
+export function startSwiggyOAuth() {
+  return apiRequest("/integrations/swiggy/auth/start");
+}
+
+export function disconnectSwiggyAccount() {
+  return apiRequest("/integrations/swiggy/auth/disconnect", {
+    method: "POST"
+  });
+}
+
+export function getSwiggyAddresses({ page, pageSize, signal } = {}) {
+  return apiRequest(
+    `/integrations/swiggy/addresses${buildQuery({
+      page: normalizePage(page),
+      pageSize: normalizeLimit(pageSize, 10)
+    })}`,
+    signal ? { signal } : {}
+  );
+}
+
+export async function searchSwiggyRestaurants({
+  query,
+  addressId,
+  latitude,
+  longitude,
+  signal
+} = {}) {
+  const trimmedQuery = typeof query === "string" ? query.trim() : "";
+  const trimmedAddressId = typeof addressId === "string" ? addressId.trim() : "";
+  const coordCheck = parseValidCoordinates(latitude, longitude);
+
+  if (!coordCheck.empty && !coordCheck.valid) {
+    const validationError = new Error(coordCheck.error);
+    validationError.status = 400;
+    validationError.code = "INVALID_COORDINATES";
+    throw validationError;
+  }
+
+  const params = {
+    query: trimmedQuery
+  };
+
+  if (trimmedAddressId) {
+    params.addressId = trimmedAddressId;
+  } else if (coordCheck.valid) {
+    params.latitude = coordCheck.coordinates.latitude;
+    params.longitude = coordCheck.coordinates.longitude;
+  }
+
+  return apiRequest(
+    `/integrations/swiggy/restaurants/search${buildQuery(params)}`,
+    signal ? { signal } : {}
+  );
+}
+
+export function getSwiggyFallback({ campus, cuisine, maxPrice, signal } = {}) {
+  return apiRequest(
+    `/integrations/swiggy/fallback${buildQuery({
+      campus: normalizeCampus(campus),
+      cuisine: typeof cuisine === "string" ? cuisine.trim() : undefined,
+      maxPrice:
+        maxPrice !== undefined && maxPrice !== null && maxPrice !== ""
+          ? maxPrice
+          : undefined
+    })}`,
+    signal ? { signal } : {}
+  );
+}
+
+export function getSwiggyPartnerInsights({ campus, signal } = {}) {
+  return apiRequest(
+    `/integrations/swiggy/partner-insights${buildQuery({
+      campus: normalizeCampus(campus)
     })}`,
     signal ? { signal } : {}
   );

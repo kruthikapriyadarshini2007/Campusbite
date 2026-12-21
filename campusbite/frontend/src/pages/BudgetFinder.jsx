@@ -11,12 +11,14 @@ import {
   getFoodsByBudget
 } from "../services/foodService.js";
 import { CUISINE_OPTIONS, getStudentProfile } from "../services/profileService.js";
+import { resolveLoadMorePage } from "../utils/cravingsHelpers.js";
 import {
   DIET_FILTER_OPTIONS,
   getBudgetTierId,
   getRestaurantName,
   matchesDietFilter,
-  parseValidBudgetCap
+  parseValidBudgetCap,
+  resolveBudgetLoadFailure
 } from "../utils/foodFilters.js";
 
 const RANGE_OPTIONS = [
@@ -59,6 +61,8 @@ export default function BudgetFinder() {
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const [failedLoadMorePage, setFailedLoadMorePage] = useState(null);
   const [selectedFood, setSelectedFood] = useState(null);
   const [isInitialized, setIsInitialized] = useState(false);
   const abortControllerRef = useRef(null);
@@ -80,10 +84,14 @@ export default function BudgetFinder() {
 
       if (append) {
         setIsLoadingMore(true);
+        setLoadMoreError("");
+        setFailedLoadMorePage(null);
       } else {
         setIsLoading(true);
+        setErrorMessage("");
+        setLoadMoreError("");
+        setFailedLoadMorePage(null);
       }
-      setErrorMessage("");
 
       try {
         const parsedBudget = parseValidBudgetCap(budgetValue);
@@ -129,7 +137,17 @@ export default function BudgetFinder() {
         if (requestId !== requestIdRef.current || error?.name === "AbortError") {
           return;
         }
-        setErrorMessage(error.message || "Could not load budget-friendly meals.");
+        const failure = resolveBudgetLoadFailure({
+          append,
+          page,
+          message: error.message
+        });
+        if (failure.preserveFoods) {
+          setLoadMoreError(failure.loadMoreError);
+          setFailedLoadMorePage(failure.failedLoadMorePage);
+        } else {
+          setErrorMessage(failure.errorMessage);
+        }
       } finally {
         if (requestId === requestIdRef.current) {
           setIsLoading(false);
@@ -536,6 +554,35 @@ export default function BudgetFinder() {
                 ))}
               </div>
 
+              {loadMoreError && (
+                <div
+                  className="cb-alert cb-alert-error"
+                  role="alert"
+                  style={{ marginTop: "16px" }}
+                >
+                  <span>{loadMoreError}</span>{" "}
+                  <button
+                    type="button"
+                    className="cb-link-btn"
+                    disabled={isLoadingMore}
+                    onClick={() =>
+                      loadBudgetMeals({
+                        budgetValue: debouncedBudget,
+                        rangeId: selectedRange,
+                        cuisineValue: selectedCuisine,
+                        dietValue: dietFilter,
+                        page: resolveLoadMorePage(pagination, failedLoadMorePage),
+                        append: true
+                      })
+                    }
+                  >
+                    {isLoadingMore
+                      ? "Retrying..."
+                      : `Retry Page ${resolveLoadMorePage(pagination, failedLoadMorePage)}`}
+                  </button>
+                </div>
+              )}
+
               {dataSource === "api" && pagination.hasMore && (
                 <div className="cb-placeholder-actions" style={{ marginTop: "18px" }}>
                   <button
@@ -548,7 +595,7 @@ export default function BudgetFinder() {
                         rangeId: selectedRange,
                         cuisineValue: selectedCuisine,
                         dietValue: dietFilter,
-                        page: pagination.page + 1,
+                        page: resolveLoadMorePage(pagination, failedLoadMorePage),
                         append: true
                       })
                     }

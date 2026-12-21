@@ -92,14 +92,77 @@ export function matchesDietFilter(itemDietaryType, dietFilter) {
 }
 
 /**
+ * Resolve a URL `cuisine` query parameter without resetting valid unlisted or
+ * not-yet-loaded cuisines to "All". Preserves canonical casing when a match
+ * exists in `availableCuisines`.
+ */
+export function resolveUrlCuisineSelection(urlCuisine, availableCuisines = []) {
+  const trimmed = typeof urlCuisine === "string" ? urlCuisine.trim() : "";
+  if (!trimmed || trimmed.toLowerCase() === "all") {
+    return "All";
+  }
+
+  const matched = availableCuisines.find(
+    (item) => normalizeText(item) === trimmed.toLowerCase()
+  );
+  return matched || trimmed;
+}
+
+/**
+ * Ensure an active or URL-selected cuisine appears in the cuisine options list
+ * without creating case-variant duplicates.
+ */
+export function mergeDiscoveryCuisines(baseCuisines = [], extraCuisine = "") {
+  const trimmed = typeof extraCuisine === "string" ? extraCuisine.trim() : "";
+  if (!trimmed || trimmed.toLowerCase() === "all") {
+    return baseCuisines;
+  }
+
+  const alreadyExists = baseCuisines.some(
+    (item) => normalizeText(item) === trimmed.toLowerCase()
+  );
+  return alreadyExists ? baseCuisines : [...baseCuisines, trimmed];
+}
+
+/**
+ * Build the state update for a failed budget meal fetch so Load More failures
+ * preserve previously loaded meals and keep the failed page for retry.
+ */
+export function resolveBudgetLoadFailure({ append = false, page = 1, message = "" } = {}) {
+  const fallbackText = append
+    ? "Could not load more budget-friendly meals."
+    : "Could not load budget-friendly meals.";
+  const resolvedMessage = message || fallbackText;
+
+  if (append) {
+    return {
+      preserveFoods: true,
+      loadMoreError: resolvedMessage,
+      failedLoadMorePage: Number.isInteger(page) && page >= 1 ? page : 2
+    };
+  }
+
+  return {
+    preserveFoods: false,
+    errorMessage: resolvedMessage,
+    loadMoreError: "",
+    failedLoadMorePage: null
+  };
+}
+
+/**
  * Filter food items using strict AND logic across all active filters:
  * searchQuery AND cuisine AND dietFilter AND maxPrice.
+ * Returns no items when maxPrice is invalid (e.g. negative or non-numeric).
  */
 export function filterFoods(foods, { searchQuery = "", cuisine = "All", dietFilter = "all", maxPrice = "" } = {}) {
   const q = normalizeText(searchQuery);
   const targetCuisine = normalizeText(cuisine);
   const budgetCap = parseValidBudgetCap(maxPrice);
-  const hasValidBudget = budgetCap !== null && !Number.isNaN(budgetCap);
+  if (Number.isNaN(budgetCap)) {
+    return [];
+  }
+  const hasValidBudget = budgetCap !== null;
 
   return foods.filter((food) => {
     const restName = normalizeText(getRestaurantName(food));
@@ -132,7 +195,10 @@ export function filterRestaurants(
   const q = normalizeText(searchQuery);
   const targetCuisine = normalizeText(cuisine);
   const budgetCap = parseValidBudgetCap(maxPrice);
-  const hasValidBudget = budgetCap !== null && !Number.isNaN(budgetCap);
+  if (Number.isNaN(budgetCap)) {
+    return [];
+  }
+  const hasValidBudget = budgetCap !== null;
   const normalizedDiet = normalizeText(dietFilter);
   const hasDietFilter = Boolean(dietFilter && normalizedDiet !== "all" && normalizedDiet !== "no-preference");
 

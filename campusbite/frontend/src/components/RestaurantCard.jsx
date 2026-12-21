@@ -9,6 +9,7 @@ export default function RestaurantCard({ restaurant, onViewRestaurant }) {
   const priceInfo =
     restaurant.priceInfo ||
     (restaurant.avgPrice ? `Avg ₹${restaurant.avgPrice} per meal` : null);
+  const deliveryTime = restaurant.deliveryTime || restaurant.slaString || null;
 
   const imageSrc = restaurant.image || DEFAULT_RESTAURANT_FALLBACK;
   const imageAlt = restaurant.imageAlt || `${restaurant.name} serving ${cuisinesText}`;
@@ -43,6 +44,7 @@ export default function RestaurantCard({ restaurant, onViewRestaurant }) {
 
         <div className="cb-restaurant-meta">
           {priceInfo && <span>{priceInfo}</span>}
+          {deliveryTime && <span>Delivery: {deliveryTime}</span>}
           {restaurant.campus && <span>{restaurant.campus}</span>}
         </div>
 

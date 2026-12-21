@@ -403,6 +403,55 @@ describe("CampusCravings Student Frontend Integration & Logic", () => {
     assert.match(serverRejected.feedback?.text, /closed/i);
   });
 
+  it("refreshes a newly closed request via GET /api/cuisines/:id when voting returns HTTP 400", async () => {
+    saveStoredSession({
+      token: "vote-token",
+      student: { _id: "stu-1", campus: "SR University" }
+    });
+
+    let items = [{ _id: "req-400", cuisine: "Thai", voteCount: 14, status: "open" }];
+    const calls = [];
+
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push({ url, method: init.method || "GET" });
+      if (url === "http://localhost:5000/api/cuisines/req-400/vote" && init.method === "POST") {
+        return mockFetchResponse(400, { message: "Cannot vote on a closed cuisine request." });
+      }
+      if (url === "http://localhost:5000/api/cuisines/req-400") {
+        return mockFetchResponse(200, {
+          request: {
+            _id: "req-400",
+            cuisine: "Thai",
+            voteCount: 15,
+            status: "closed"
+          }
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+
+    const outcome = await performCuisineVote({
+      requestItem: items[0],
+      isAuthenticated: true,
+      voteFn: voteForCuisineRequest,
+      fetchRequestByIdFn: getCuisineRequestById
+    });
+
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.syncHasVoted, undefined);
+    assert.equal(outcome.refreshedRequest?.status, "closed");
+    assert.equal(outcome.refreshedRequest?.voteCount, 15);
+    assert.match(outcome.feedback?.text, /closed/i);
+
+    items = applyRefreshedCuisineRequest(items, "req-400", outcome.refreshedRequest);
+    assert.equal(items[0].status, "closed");
+    assert.equal(items[0].voteCount, 15);
+    assert.deepEqual(calls, [
+      { url: "http://localhost:5000/api/cuisines/req-400/vote", method: "POST" },
+      { url: "http://localhost:5000/api/cuisines/req-400", method: "GET" }
+    ]);
+  });
+
   it("blocks unauthenticated create, vote, and unvote actions and omits Bearer token when unauthenticated", async () => {
     clearStoredSession();
     let fetchCalled = false;
