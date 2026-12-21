@@ -6,6 +6,8 @@ import http from "node:http";
 import app from "../src/app.js";
 import connectDB, { disconnectDB } from "../src/config/db.js";
 import Student from "../src/models/Student.js";
+import Restaurant from "../src/models/Restaurant.js";
+import Food from "../src/models/Food.js";
 import {
   clearSwiggyMcpState,
   setSwiggyTestHooks
@@ -16,6 +18,8 @@ let baseUrl;
 let dbConnected = false;
 
 const createdStudentIds = [];
+const createdRestaurantIds = [];
+const createdFoodIds = [];
 
 function assertLocalTestDatabaseUri() {
   const uri = process.env.TEST_MONGODB_URI || process.env.MONGODB_URI || "";
@@ -238,6 +242,12 @@ describe("Swiggy Food MCP OAuth 2.1 + PKCE & Restaurant Search API", () => {
 
     if (dbConnected) {
       try {
+        if (createdFoodIds.length > 0) {
+          await Food.deleteMany({ _id: { $in: createdFoodIds } });
+        }
+        if (createdRestaurantIds.length > 0) {
+          await Restaurant.deleteMany({ _id: { $in: createdRestaurantIds } });
+        }
         if (createdStudentIds.length > 0) {
           await Student.deleteMany({ _id: { $in: createdStudentIds } });
         }
@@ -755,5 +765,105 @@ describe("Swiggy Food MCP OAuth 2.1 + PKCE & Restaurant Search API", () => {
     );
     assert.equal(afterDisconnectSearch.status, 401);
     assert.equal(afterDisconnectSearch.data.code, "SWIGGY_AUTH_REQUIRED");
+  });
+
+  test("GET /api/integrations/swiggy/fallback preserves public access and optionalAuth user status", async () => {
+    const connectedStudent = await createTestStudent("fallback-connected");
+    const unconnectedStudent = await createTestStudent("fallback-unconnected");
+    const uniqueCampus = `Fallback Campus ${Date.now()}`;
+
+    const chineseRest = await Restaurant.create({
+      name: `Fallback Wok ${Date.now()}`,
+      campus: uniqueCampus,
+      cuisines: ["Chinese"],
+      isAvailable: true,
+      isDemoData: false
+    });
+    createdRestaurantIds.push(chineseRest._id);
+
+    const cheapNoodles = await Food.create({
+      name: "Fallback Veg Noodles",
+      restaurant: chineseRest._id,
+      campus: uniqueCampus,
+      cuisine: "Chinese",
+      price: 120,
+      isAvailable: true,
+      isDemoData: false
+    });
+    createdFoodIds.push(cheapNoodles._id);
+
+    const priceyPlatter = await Food.create({
+      name: "Fallback Dragon Platter",
+      restaurant: chineseRest._id,
+      campus: uniqueCampus,
+      cuisine: "Chinese",
+      price: 260,
+      isAvailable: true,
+      isDemoData: false
+    });
+    createdFoodIds.push(priceyPlatter._id);
+
+    // Connect Swiggy only for connectedStudent
+    const mockFetch = createMockFetch();
+    setSwiggyTestHooks({ fetchImpl: mockFetch.fetchImpl });
+    const startRes = await apiRequest("/api/integrations/swiggy/auth/start", {
+      token: connectedStudent.token
+    });
+    assert.equal(startRes.status, 200);
+    const state = new URL(startRes.data.authorizeUrl).searchParams.get("state");
+    const cbRes = await apiRequest(
+      `/api/integrations/swiggy/callback?code=fb-code&state=${encodeURIComponent(state)}&format=json`,
+      { headers: { Accept: "application/json" } }
+    );
+    assert.equal(cbRes.status, 200);
+
+    // 1. Unauthenticated request still succeeds with public fallback payload
+    const anonRes = await apiRequest(
+      `/api/integrations/swiggy/fallback?campus=${encodeURIComponent(uniqueCampus)}&cuisine=Chinese&maxPrice=150`
+    );
+    assert.equal(anonRes.status, 200);
+    assert.equal(anonRes.data.success, true);
+    assert.equal(anonRes.data.integrationStatus, "unavailable_using_local_fallback");
+    assert.equal(anonRes.data.source, "local-database-fallback");
+    assert.equal(anonRes.data.liveSwiggyData, false);
+    assert.equal(typeof anonRes.data.note, "string");
+    assert.equal(anonRes.data.restaurants.length, 1);
+    assert.equal(anonRes.data.foods.length, 1);
+    assert.equal(anonRes.data.foods[0].name, "Fallback Veg Noodles");
+
+    // 2. Authenticated connected user receives user-specific connected integrationStatus
+    const connectedRes = await apiRequest(
+      `/api/integrations/swiggy/fallback?campus=${encodeURIComponent(uniqueCampus)}`,
+      { token: connectedStudent.token }
+    );
+    assert.equal(connectedRes.status, 200);
+    assert.equal(connectedRes.data.integrationStatus, "connected_live_mcp");
+    assert.equal(connectedRes.data.source, "local-database-fallback");
+    assert.equal(connectedRes.data.liveSwiggyData, false);
+    assert.equal(connectedRes.data.foods.length, 2);
+
+    // 3. Authenticated unconnected user still sees unavailable_using_local_fallback (isolated per user)
+    const unconnectedRes = await apiRequest(
+      `/api/integrations/swiggy/fallback?campus=${encodeURIComponent(uniqueCampus)}`,
+      { token: unconnectedStudent.token }
+    );
+    assert.equal(unconnectedRes.status, 200);
+    assert.equal(unconnectedRes.data.integrationStatus, "unavailable_using_local_fallback");
+
+    // 4. Invalid optional Bearer token does not break public fallback access
+    const invalidTokenRes = await apiRequest(
+      `/api/integrations/swiggy/fallback?campus=${encodeURIComponent(uniqueCampus)}&maxPrice=150`,
+      { token: "malformed.invalid.jwt" }
+    );
+    assert.equal(invalidTokenRes.status, 200);
+    assert.equal(invalidTokenRes.data.integrationStatus, "unavailable_using_local_fallback");
+    assert.equal(invalidTokenRes.data.source, "local-database-fallback");
+    assert.equal(invalidTokenRes.data.foods.length, 1);
+
+    // 5. Existing maxPrice validation remains intact
+    const badPriceRes = await apiRequest(
+      `/api/integrations/swiggy/fallback?campus=${encodeURIComponent(uniqueCampus)}&maxPrice=-10`
+    );
+    assert.equal(badPriceRes.status, 400);
   });
 });

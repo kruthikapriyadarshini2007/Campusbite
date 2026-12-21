@@ -14,7 +14,7 @@ import {
 const router = Router();
 
 router.get("/status", optionalAuth, swiggyStatus);
-router.get("/fallback", swiggyFallbackDiscovery);
+router.get("/fallback", optionalAuth, swiggyFallbackDiscovery);
 router.get("/partner-insights", swiggyPartnerInsights);
 
 // OAuth 2.1 + PKCE and live Swiggy Food MCP discovery routes

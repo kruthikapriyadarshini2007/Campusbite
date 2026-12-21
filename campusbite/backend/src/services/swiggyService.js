@@ -12,6 +12,8 @@ const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const MCP_REQUEST_TIMEOUT_MS = 15000;
 const SWIGGY_SCOPE = "mcp:tools";
 
+// Prototype in-memory stores: backend restarts clear active OAuth states, DCR client cache, and
+// per-student tokens, and refreshToken values are stored without automatic refresh-token exchange.
 const registeredClientsByRedirectUri = new Map();
 const pendingOAuthStates = new Map();
 const studentSwiggyTokens = new Map();

@@ -23,7 +23,8 @@ Node.js + Express + MongoDB Atlas REST API for **CampusBite** (*Discover what yo
    - `JWT_SECRET` — Secret key for signing student JWT tokens (required in all environments; validated lazily at sign/verify time — see [Known Limitations: JWT Secret Validation](#known-limitations-jwt-secret-validation))
    - `JWT_EXPIRES_IN` — JWT expiration window (default `7d`)
    - `SWIGGY_MCP_URL` — Optional Swiggy MCP endpoint (`https://mcp.swiggy.com/food`)
-   - `SWIGGY_ACCESS_TOKEN` — Optional user-scoped OAuth 2.1 Bearer token for Swiggy MCP
+   - `SWIGGY_REDIRECT_URI` — Optional OAuth callback override (default `http://localhost:${PORT || 5000}/api/integrations/swiggy/callback`)
+   - `SWIGGY_ACCESS_TOKEN` — Optional fallback Bearer token for Swiggy MCP
 
 3. Optional: Seed local SR University demo restaurants and food items (marked `isDemoData: true`):
    ```powershell
@@ -77,8 +78,13 @@ See [`docs/API_CONTRACT.md`](../docs/API_CONTRACT.md) for complete request/respo
   - `PUT /api/groups/:id/preferences` (Bearer token, member only)
   - `GET /api/groups/:id/suggestions` (Bearer token, member only)
 - **Swiggy Integration & Partner Insights:**
-  - `GET /api/integrations/swiggy/status`
-  - `GET /api/integrations/swiggy/fallback`
+  - `GET /api/integrations/swiggy/status` (optional Bearer token)
+  - `GET /api/integrations/swiggy/auth/start` (Bearer token)
+  - `GET /api/integrations/swiggy/callback` (OAuth 2.1 + PKCE redirect callback)
+  - `POST /api/integrations/swiggy/auth/disconnect` (Bearer token)
+  - `GET /api/integrations/swiggy/addresses` (Bearer token)
+  - `GET /api/integrations/swiggy/restaurants/search` (Bearer token)
+  - `GET /api/integrations/swiggy/fallback` (public, optional Bearer token for user-specific `integrationStatus`)
   - `GET /api/integrations/swiggy/partner-insights`
 - **CampusCravings (Member 4, preserved):**
   - `GET /api/cuisines`
@@ -97,6 +103,10 @@ See [`docs/API_CONTRACT.md`](../docs/API_CONTRACT.md) for complete request/respo
 
 ## Swiggy Integration Status & Limitations
 
-- **Current Status:** Not connected (`liveAvailable: false`, mode: `unavailable_using_local_fallback`).
-- **Investigation Findings:** No Swiggy MCP tools or OAuth credentials exist in this environment. Swiggy's official Food MCP server (`https://mcp.swiggy.com/food`) requires Streamable HTTP JSON-RPC requests authenticated with user-scoped **OAuth 2.1 + PKCE** Bearer tokens, and production deployment requires Swiggy Builders Club review.
-- **Behavior:** CampusBite does **not** fabricate live Swiggy restaurants, prices, or live checkout. Until OAuth 2.1 credentials are provided, `swiggyService.js` provides a clearly labelled local MongoDB fallback (`liveSwiggyData: false`) and demand-vs-supply partner insights derived from CampusCravings and local Restaurant records.
+- **Implementation:** Implements OAuth 2.1 + PKCE (`S256`) with RFC 7591 Dynamic Client Registration and official `@modelcontextprotocol/sdk` Streamable HTTP calls (`get_addresses`, `search_restaurants`) against `https://mcp.swiggy.com/food`, while preserving the honest local MongoDB fallback (`liveSwiggyData: false`) when unconnected and demand-vs-supply partner insights.
+- **Prototype In-Memory Token Lifecycle Limitations:**
+  - `studentSwiggyTokens`, `pendingOAuthStates`, and `registeredClientsByRedirectUri` in `src/services/swiggyService.js` are in-memory `Map` stores (intentionally avoiding rushed plaintext database token persistence for this prototype).
+  - Backend restarts clear all connected Swiggy sessions and pending OAuth states.
+  - Refresh tokens are stored in memory, **but automatic refresh-token exchange is not implemented**.
+  - Users must reconnect via `GET /api/integrations/swiggy/auth/start` after session loss, restart, or token expiry (`401` with `code: "SWIGGY_AUTH_REQUIRED"`).
+  - Production deployment requires secure persistent token storage, full refresh-token lifecycle handling, and Swiggy Builders Club exact-match HTTPS redirect URI approval.
