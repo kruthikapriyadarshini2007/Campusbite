@@ -22,6 +22,7 @@ export default function DetailModal({ item, type, relatedFoods = [], onClose }) 
   const isFood = type === "food";
   const foodRatingInfo = isFood ? getFoodRatingInfo(item) : null;
   const restaurantRating = !isFood ? parseValidRating(item.rating) : null;
+  const restaurantDeliveryTime = !isFood ? item.deliveryTime || item.slaString || null : null;
   const restaurantName =
     (typeof item.restaurant === "object" ? item.restaurant?.name : item.restaurant) ||
     item.restaurantName ||
@@ -119,6 +120,12 @@ export default function DetailModal({ item, type, relatedFoods = [], onClose }) 
                   <div className="cb-fact-box">
                     <span>Price Range</span>
                     <strong>{item.priceInfo}</strong>
+                  </div>
+                )}
+                {restaurantDeliveryTime && (
+                  <div className="cb-fact-box">
+                    <span>Delivery Time</span>
+                    <strong>{restaurantDeliveryTime}</strong>
                   </div>
                 )}
                 {item.campus && (

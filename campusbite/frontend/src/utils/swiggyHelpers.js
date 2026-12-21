@@ -130,9 +130,15 @@ export function parseValidCoordinates(latRaw, lngRaw) {
 
   const latitude = Number(latStr);
   const longitude = Number(lngStr);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return {
+      empty: false,
+      valid: false,
+      coordinates: null,
+      error: "Latitude and longitude must be valid finite numbers."
+    };
+  }
   if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude) ||
     latitude < -90 ||
     latitude > 90 ||
     longitude < -180 ||
@@ -185,7 +191,20 @@ export function formatSwiggyAddressLabel(address) {
 }
 
 /**
+ * Return the first trimmed non-empty string among candidate values.
+ */
+function pickNonEmptyString(...candidates) {
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return null;
+}
+
+/**
  * Normalize a genuine live Swiggy restaurant object for RestaurantCard / DetailModal.
+ * Keeps delivery time strictly separate from actual price range metadata.
  */
 export function normalizeLiveSwiggyRestaurant(restaurant = {}) {
   const cuisines = Array.isArray(restaurant.cuisines)
@@ -194,18 +213,30 @@ export function normalizeLiveSwiggyRestaurant(restaurant = {}) {
       ? [restaurant.cuisine]
       : [];
 
+  const deliveryTime = pickNonEmptyString(
+    restaurant.deliveryTime,
+    restaurant.slaString,
+    restaurant.sla?.slaString
+  );
+
+  const avgPriceFallback =
+    Number.isFinite(Number(restaurant.avgPrice)) && Number(restaurant.avgPrice) > 0
+      ? `Avg ₹${Number(restaurant.avgPrice)} per meal`
+      : null;
+
   const priceInfo =
-    restaurant.deliveryTime ||
-    restaurant.slaString ||
-    restaurant.costForTwo ||
-    restaurant.priceInfo ||
-    null;
+    pickNonEmptyString(
+      restaurant.costForTwo,
+      restaurant.costForTwoMessage,
+      restaurant.priceInfo
+    ) || avgPriceFallback;
 
   return {
     ...restaurant,
     _id: restaurant._id || restaurant.id,
     cuisines,
     rating: normalizeSwiggyRating(restaurant.avgRating ?? restaurant.rating),
+    deliveryTime,
     priceInfo,
     address:
       restaurant.address ||
@@ -215,6 +246,65 @@ export function normalizeLiveSwiggyRestaurant(restaurant = {}) {
     isLiveSwiggy: true,
     isDemoData: false
   };
+}
+
+/**
+ * Resolve related menu dishes for a restaurant detail modal without leaking
+ * unrelated local CampusBite database/demo dishes onto live Swiggy restaurants.
+ */
+export function getRelatedFoodsForRestaurantModal(restaurant, candidateFoods = []) {
+  if (!restaurant || typeof restaurant !== "object") {
+    return [];
+  }
+
+  const targetId = restaurant._id || restaurant.id || null;
+
+  if (restaurant.isLiveSwiggy) {
+    const embeddedMenu =
+      (Array.isArray(restaurant.menuItems) && restaurant.menuItems) ||
+      (Array.isArray(restaurant.dishes) && restaurant.dishes) ||
+      (Array.isArray(restaurant.foods) && restaurant.foods) ||
+      [];
+    if (embeddedMenu.length > 0) {
+      return embeddedMenu;
+    }
+
+    if (!targetId || !Array.isArray(candidateFoods)) {
+      return [];
+    }
+
+    return candidateFoods.filter((food) => {
+      if (!food?.isLiveSwiggy) return false;
+      const restId =
+        food.restaurantId ||
+        (typeof food.restaurant === "object"
+          ? food.restaurant?._id || food.restaurant?.id
+          : null);
+      return Boolean(restId && String(restId) === String(targetId));
+    });
+  }
+
+  if (!Array.isArray(candidateFoods)) {
+    return [];
+  }
+
+  const targetName = String(restaurant.name || "").trim().toLowerCase();
+  return candidateFoods.filter((food) => {
+    if (food?.isLiveSwiggy) return false;
+    const restId =
+      typeof food?.restaurant === "object" ? food.restaurant?._id : null;
+    const restName = String(
+      (typeof food?.restaurant === "object" ? food.restaurant?.name : food?.restaurant) ||
+        food?.restaurantName ||
+        ""
+    )
+      .trim()
+      .toLowerCase();
+    return Boolean(
+      (targetId && restId && String(restId) === String(targetId)) ||
+        (targetName && restName && restName === targetName)
+    );
+  });
 }
 
 /**

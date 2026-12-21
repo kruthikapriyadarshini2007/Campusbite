@@ -349,6 +349,67 @@ export async function getRestaurants(filters = {}, requestOptions = {}) {
 }
 
 /**
+ * Load local CampusBite food and restaurant sections independently via Promise.allSettled
+ * so one endpoint failing does not discard the other or block Swiggy MCP status.
+ */
+export async function loadDiscoveryCatalog({
+  page = 1,
+  signal,
+  foodsFetcher = getFoods,
+  restaurantsFetcher = getRestaurants
+} = {}) {
+  const requestOpts = signal ? { signal } : {};
+  const [foodsResult, restResult] = await Promise.allSettled([
+    foodsFetcher({ page }, requestOpts),
+    restaurantsFetcher({ page }, requestOpts)
+  ]);
+
+  const foodsAborted =
+    foodsResult.status === "rejected" && foodsResult.reason?.name === "AbortError";
+  const restAborted =
+    restResult.status === "rejected" && restResult.reason?.name === "AbortError";
+
+  if (foodsAborted || restAborted) {
+    throw foodsAborted ? foodsResult.reason : restResult.reason;
+  }
+
+  const foodsRes = foodsResult.status === "fulfilled" ? foodsResult.value : null;
+  const restRes = restResult.status === "fulfilled" ? restResult.value : null;
+  const foodsError =
+    foodsResult.status === "rejected"
+      ? foodsResult.reason?.message || "Unable to load campus dishes."
+      : "";
+  const restaurantsError =
+    restResult.status === "rejected"
+      ? restResult.reason?.message || "Unable to load campus restaurants."
+      : "";
+
+  const errorMessage =
+    foodsError && restaurantsError
+      ? foodsError === restaurantsError
+        ? foodsError
+        : `${foodsError} ${restaurantsError}`
+      : foodsError || restaurantsError;
+
+  const sources = [foodsRes?.source, restRes?.source].filter(Boolean);
+  const dataSource =
+    sources.length === 0
+      ? "error"
+      : sources.every((source) => source === "api")
+        ? "api"
+        : "demo";
+
+  return {
+    foodsRes,
+    restRes,
+    foodsError,
+    restaurantsError,
+    errorMessage,
+    dataSource
+  };
+}
+
+/**
  * Return the demonstration timetable break preview directly while the backend
  * timetable recommendations endpoint is not implemented.
  */

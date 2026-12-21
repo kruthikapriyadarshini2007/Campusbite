@@ -3,7 +3,8 @@ import { beforeEach, describe, it } from "node:test";
 import {
   clearStoredSession,
   getStoredSession,
-  saveStoredSession
+  saveStoredSession,
+  searchSwiggyRestaurants
 } from "../src/services/api.js";
 import {
   beginSwiggyOAuth,
@@ -11,13 +12,16 @@ import {
   disconnectSwiggySession,
   fetchSwiggyAddresses,
   fetchSwiggyPartnerInsights,
+  loadDiscoveryCatalog,
   searchLiveSwiggyRestaurants
 } from "../src/services/foodService.js";
 import {
   classifySwiggyError,
   deriveSwiggyConnectionState,
   formatSwiggyAddressLabel,
+  getRelatedFoodsForRestaurantModal,
   isSafeAuthorizeRedirectUrl,
+  normalizeLiveSwiggyRestaurant,
   parseSwiggyOAuthCallbackParams,
   parseValidCoordinates,
   resolveDefaultSwiggyAddressId,
@@ -277,7 +281,8 @@ describe("Swiggy MCP Frontend Integration, OAuth, Addresses & Search", () => {
     assert.equal(addrUrl.searchParams.has("longitude"), false);
     assert.equal(byAddress.restaurants[0].isLiveSwiggy, true);
     assert.equal(byAddress.restaurants[0].rating, 4.3);
-    assert.equal(byAddress.restaurants[0].priceInfo, "30 mins");
+    assert.equal(byAddress.restaurants[0].deliveryTime, "30 mins");
+    assert.equal(byAddress.restaurants[0].priceInfo, null);
 
     await searchLiveSwiggyRestaurants({
       query: "dosa",
@@ -458,5 +463,201 @@ describe("Swiggy MCP Frontend Integration, OAuth, Addresses & Search", () => {
     assert.equal(insights.liveSwiggyData, false);
     assert.equal(insights.source, "campusbite-demand-database");
     assert.equal(insights.partnerOpportunities[0].cuisine, "Korean");
+  });
+
+  it("rejects partial, non-numeric, or out-of-range coordinates in searchSwiggyRestaurants without falling back", async () => {
+    saveStoredSession({
+      token: "campusbite-jwt",
+      student: { _id: "stu-1", name: "Ananya" }
+    });
+
+    let fetchCalls = 0;
+    const requestedUrls = [];
+    globalThis.fetch = async (url) => {
+      fetchCalls += 1;
+      requestedUrls.push(url);
+      return mockFetchResponse(200, {
+        success: true,
+        source: "swiggy-mcp",
+        liveSwiggyData: true,
+        restaurants: []
+      });
+    };
+
+    const invalidInputs = [
+      { query: "dosa", longitude: 78.4867 },
+      { query: "dosa", latitude: 17.385 },
+      { query: "dosa", latitude: "not-a-num", longitude: 78.4867 },
+      { query: "dosa", latitude: 17.385, longitude: "not-a-num" },
+      { query: "dosa", latitude: 95, longitude: 78.4867 },
+      { query: "dosa", latitude: -91, longitude: 78.4867 },
+      { query: "dosa", latitude: 17.385, longitude: 185 },
+      { query: "dosa", latitude: 17.385, longitude: -181 },
+      { query: "dosa", addressId: "addr-1", latitude: 17.385 }
+    ];
+
+    for (const payload of invalidInputs) {
+      await assert.rejects(
+        () => searchSwiggyRestaurants(payload),
+        (err) => err.status === 400 && err.code === "INVALID_COORDINATES"
+      );
+    }
+    assert.equal(fetchCalls, 0);
+
+    await searchSwiggyRestaurants({ query: "dosa", latitude: 17.385, longitude: 78.4867 });
+    const coordUrl = new URL(requestedUrls[0]);
+    assert.equal(coordUrl.searchParams.get("latitude"), "17.385");
+    assert.equal(coordUrl.searchParams.get("longitude"), "78.4867");
+    assert.equal(coordUrl.searchParams.has("addressId"), false);
+
+    await searchSwiggyRestaurants({ query: "biryani", addressId: "addr-hostel-1" });
+    const addrUrl = new URL(requestedUrls[1]);
+    assert.equal(addrUrl.searchParams.get("addressId"), "addr-hostel-1");
+    assert.equal(addrUrl.searchParams.has("latitude"), false);
+    assert.equal(addrUrl.searchParams.has("longitude"), false);
+  });
+
+  it("keeps Swiggy status independent when local catalog APIs fail and vice versa", async () => {
+    function installMockApi({ foodStatus = 200, restStatus = 200, swiggyStatus = 200 } = {}) {
+      globalThis.fetch = async (url) => {
+        if (url.includes("/api/food")) {
+          if (foodStatus !== 200) {
+            return mockFetchResponse(foodStatus, { message: "Food service unavailable" });
+          }
+          return mockFetchResponse(200, {
+            foods: [{ _id: "f-1", name: "Masala Dosa", cuisine: "South Indian", price: 60 }],
+            page: 1,
+            limit: 100,
+            total: 1,
+            totalPages: 1
+          });
+        }
+        if (url.includes("/api/restaurants")) {
+          if (restStatus !== 200) {
+            return mockFetchResponse(restStatus, { message: "Restaurant service unavailable" });
+          }
+          return mockFetchResponse(200, {
+            restaurants: [{ _id: "r-1", name: "SRU Canteen", cuisines: ["South Indian"], rating: 4.2 }],
+            page: 1,
+            limit: 100,
+            total: 1,
+            totalPages: 1
+          });
+        }
+        if (url.includes("/api/integrations/swiggy/status")) {
+          if (swiggyStatus !== 200) {
+            return mockFetchResponse(swiggyStatus, { message: "Swiggy status failed" });
+          }
+          return mockFetchResponse(200, {
+            success: true,
+            integration: {
+              mcpEndpoint: "https://mcp.swiggy.com/food",
+              liveAvailable: false,
+              connectedForUser: false,
+              mode: "unavailable_using_local_fallback"
+            }
+          });
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      };
+    }
+
+    // 1. Both local APIs fail while Swiggy status succeeds
+    installMockApi({ foodStatus: 500, restStatus: 500, swiggyStatus: 200 });
+    const [bothFailCatalog, bothFailSwiggy] = await Promise.all([
+      loadDiscoveryCatalog(),
+      checkSwiggyMcpStatus()
+    ]);
+    assert.equal(bothFailCatalog.foodsRes, null);
+    assert.equal(bothFailCatalog.restRes, null);
+    assert.equal(bothFailCatalog.dataSource, "error");
+    assert.match(bothFailCatalog.errorMessage, /Food service unavailable/);
+    assert.equal(bothFailSwiggy.source, "api");
+    assert.equal(bothFailSwiggy.details.mode, "unavailable_using_local_fallback");
+
+    // 2. Only /food fails while /restaurants and Swiggy status succeed
+    installMockApi({ foodStatus: 500, restStatus: 200, swiggyStatus: 200 });
+    const [foodFailCatalog, foodFailSwiggy] = await Promise.all([
+      loadDiscoveryCatalog(),
+      checkSwiggyMcpStatus()
+    ]);
+    assert.equal(foodFailCatalog.foodsRes, null);
+    assert.equal(foodFailCatalog.restRes.items.length, 1);
+    assert.equal(foodFailCatalog.restRes.source, "api");
+    assert.match(foodFailCatalog.foodsError, /Food service unavailable/);
+    assert.equal(foodFailCatalog.restaurantsError, "");
+    assert.equal(foodFailSwiggy.source, "api");
+
+    // 3. Only /restaurants fails while /food and Swiggy status succeed
+    installMockApi({ foodStatus: 200, restStatus: 500, swiggyStatus: 200 });
+    const [restFailCatalog, restFailSwiggy] = await Promise.all([
+      loadDiscoveryCatalog(),
+      checkSwiggyMcpStatus()
+    ]);
+    assert.equal(restFailCatalog.foodsRes.items.length, 1);
+    assert.equal(restFailCatalog.foodsRes.source, "api");
+    assert.equal(restFailCatalog.restRes, null);
+    assert.equal(restFailCatalog.foodsError, "");
+    assert.match(restFailCatalog.restaurantsError, /Restaurant service unavailable/);
+    assert.equal(restFailSwiggy.source, "api");
+
+    // 4. Swiggy status fails while local catalog APIs succeed
+    installMockApi({ foodStatus: 200, restStatus: 200, swiggyStatus: 500 });
+    const [okCatalog, failSwiggy] = await Promise.all([
+      loadDiscoveryCatalog(),
+      checkSwiggyMcpStatus()
+    ]);
+    assert.equal(okCatalog.foodsRes.items.length, 1);
+    assert.equal(okCatalog.restRes.items.length, 1);
+    assert.equal(okCatalog.dataSource, "api");
+    assert.equal(okCatalog.errorMessage, "");
+    assert.equal(failSwiggy.source, "error");
+    assert.equal(failSwiggy.available, false);
+    assert.match(failSwiggy.error, /Swiggy status failed/);
+  });
+
+  it("separates deliveryTime from priceInfo and omits unrelated local dishes for live Swiggy restaurants", () => {
+    const timeOnlyRest = normalizeLiveSwiggyRestaurant({
+      id: "swiggy-1",
+      name: "SRU Campus Canteen",
+      cuisines: ["South Indian"],
+      avgRating: 4.4,
+      deliveryTime: "28 mins"
+    });
+    assert.equal(timeOnlyRest.deliveryTime, "28 mins");
+    assert.equal(timeOnlyRest.priceInfo, null);
+
+    const priceAndTimeRest = normalizeLiveSwiggyRestaurant({
+      id: "swiggy-2",
+      name: "Royal Biryani",
+      cuisines: ["Biryani"],
+      slaString: "32 mins",
+      costForTwo: "₹450 for two"
+    });
+    assert.equal(priceAndTimeRest.deliveryTime, "32 mins");
+    assert.equal(priceAndTimeRest.priceInfo, "₹450 for two");
+
+    const localFoods = [
+      {
+        _id: "local-food-1",
+        name: "Masala Dosa",
+        cuisine: "South Indian",
+        price: 60,
+        restaurant: { _id: "swiggy-1", name: "SRU Campus Canteen" }
+      }
+    ];
+    // Even if local dish has matching name/id, non-live local dishes are excluded for live Swiggy restaurants
+    assert.deepEqual(getRelatedFoodsForRestaurantModal(timeOnlyRest, localFoods), []);
+
+    // Embedded or genuinely live-linked menu dishes are returned when available
+    const swiggyWithMenu = {
+      ...timeOnlyRest,
+      menuItems: [{ _id: "sw-dish-1", name: "Ghee Roast Dosa", cuisine: "South Indian", price: 110 }]
+    };
+    assert.equal(getRelatedFoodsForRestaurantModal(swiggyWithMenu, localFoods).length, 1);
+
+    // Local restaurants continue showing matching local dishes normally
+    const localRestaurant = { _id: "swiggy-1", name: "SRU Campus Canteen", isLiveSwiggy: false };
+    assert.equal(getRelatedFoodsForRestaurantModal(localRestaurant, localFoods).length, 1);
   });
 });

@@ -1,3 +1,5 @@
+import { parseValidCoordinates } from "../utils/swiggyHelpers.js";
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 const AUTH_STORAGE_KEY = "campusbite_auth";
 const PROFILE_PREVIEW_KEY = "campusbite_profile_preview";
@@ -356,7 +358,7 @@ export function getSwiggyAddresses({ page, pageSize, signal } = {}) {
   );
 }
 
-export function searchSwiggyRestaurants({
+export async function searchSwiggyRestaurants({
   query,
   addressId,
   latitude,
@@ -365,6 +367,14 @@ export function searchSwiggyRestaurants({
 } = {}) {
   const trimmedQuery = typeof query === "string" ? query.trim() : "";
   const trimmedAddressId = typeof addressId === "string" ? addressId.trim() : "";
+  const coordCheck = parseValidCoordinates(latitude, longitude);
+
+  if (!coordCheck.empty && !coordCheck.valid) {
+    const validationError = new Error(coordCheck.error);
+    validationError.status = 400;
+    validationError.code = "INVALID_COORDINATES";
+    throw validationError;
+  }
 
   const params = {
     query: trimmedQuery
@@ -372,26 +382,9 @@ export function searchSwiggyRestaurants({
 
   if (trimmedAddressId) {
     params.addressId = trimmedAddressId;
-  } else {
-    const hasLat =
-      latitude !== undefined && latitude !== null && String(latitude).trim() !== "";
-    const hasLng =
-      longitude !== undefined && longitude !== null && String(longitude).trim() !== "";
-    if (hasLat && hasLng) {
-      const latNum = Number(String(latitude).trim());
-      const lngNum = Number(String(longitude).trim());
-      if (
-        Number.isFinite(latNum) &&
-        Number.isFinite(lngNum) &&
-        latNum >= -90 &&
-        latNum <= 90 &&
-        lngNum >= -180 &&
-        lngNum <= 180
-      ) {
-        params.latitude = latNum;
-        params.longitude = lngNum;
-      }
-    }
+  } else if (coordCheck.valid) {
+    params.latitude = coordCheck.coordinates.latitude;
+    params.longitude = coordCheck.coordinates.longitude;
   }
 
   return apiRequest(

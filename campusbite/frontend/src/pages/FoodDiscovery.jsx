@@ -14,6 +14,7 @@ import {
   fetchSwiggyPartnerInsights,
   getFoods,
   getRestaurants,
+  loadDiscoveryCatalog,
   searchLiveSwiggyRestaurants
 } from "../services/foodService.js";
 import { mergeUniqueById } from "../utils/cravingsHelpers.js";
@@ -21,7 +22,6 @@ import {
   DIET_FILTER_OPTIONS,
   filterFoods,
   filterRestaurants,
-  getRestaurantName,
   mergeDiscoveryCuisines,
   parseValidBudgetCap,
   resolveUrlCuisineSelection
@@ -30,6 +30,7 @@ import {
   classifySwiggyError,
   deriveSwiggyConnectionState,
   formatSwiggyAddressLabel,
+  getRelatedFoodsForRestaurantModal,
   isSafeAuthorizeRedirectUrl,
   parseSwiggyOAuthCallbackParams,
   parseValidCoordinates,
@@ -126,6 +127,8 @@ export default function FoodDiscovery() {
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMoreFoods, setIsLoadingMoreFoods] = useState(false);
   const [isLoadingMoreRestaurants, setIsLoadingMoreRestaurants] = useState(false);
+  const [foodsError, setFoodsError] = useState("");
+  const [restaurantsError, setRestaurantsError] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [loadMoreError, setLoadMoreError] = useState("");
   const [detailModal, setDetailModal] = useState({ item: null, type: "food" });
@@ -135,6 +138,7 @@ export default function FoodDiscovery() {
   const moreFoodsAbortRef = useRef(null);
   const moreRestAbortRef = useRef(null);
   const swiggyStatusAbortRef = useRef(null);
+  const swiggyStatusReqIdRef = useRef(0);
   const swiggyAddressesAbortRef = useRef(null);
   const swiggyAddressesReqIdRef = useRef(0);
   const swiggySearchAbortRef = useRef(null);
@@ -175,10 +179,12 @@ export default function FoodDiscovery() {
     swiggyStatusAbortRef.current?.abort();
     const controller = new AbortController();
     swiggyStatusAbortRef.current = controller;
+    const reqId = ++swiggyStatusReqIdRef.current;
 
     setSwiggyStatusLoading(true);
     try {
       const mcpRes = await checkSwiggyMcpStatus({ signal: controller.signal });
+      if (reqId !== swiggyStatusReqIdRef.current) return;
       setMcpStatus({
         checked: true,
         available: mcpRes.available,
@@ -189,7 +195,7 @@ export default function FoodDiscovery() {
         setSwiggyAuthExpired(false);
       }
     } catch (error) {
-      if (error?.name === "AbortError") return;
+      if (reqId !== swiggyStatusReqIdRef.current || error?.name === "AbortError") return;
       setMcpStatus({
         checked: true,
         available: false,
@@ -197,7 +203,7 @@ export default function FoodDiscovery() {
         error: error?.message || "Unable to check Swiggy MCP connection status."
       });
     } finally {
-      if (swiggyStatusAbortRef.current === controller) {
+      if (reqId === swiggyStatusReqIdRef.current) {
         setSwiggyStatusLoading(false);
       }
     }
@@ -309,44 +315,55 @@ export default function FoodDiscovery() {
     const reqId = ++requestIdRef.current;
 
     setIsLoading(true);
-    setSwiggyStatusLoading(true);
     setIsLoadingMoreFoods(false);
     setIsLoadingMoreRestaurants(false);
+    setFoodsError("");
+    setRestaurantsError("");
     setErrorMessage("");
     setLoadMoreError("");
     try {
-      const [foodsRes, restRes, mcpRes] = await Promise.all([
-        getFoods({ page: 1 }, { signal: controller.signal }),
-        getRestaurants({ page: 1 }, { signal: controller.signal }),
-        checkSwiggyMcpStatus({ signal: controller.signal })
-      ]);
+      const catalog = await loadDiscoveryCatalog({ page: 1, signal: controller.signal });
       if (reqId !== requestIdRef.current) return;
-      setFoods(foodsRes.items);
-      setRestaurants(restRes.items);
-      setFoodsPagination(foodsRes.pagination || INITIAL_PAGINATION);
-      setRestaurantsPagination(restRes.pagination || INITIAL_PAGINATION);
-      setDataSource(foodsRes.source === "api" && restRes.source === "api" ? "api" : "demo");
-      setMcpStatus({
-        checked: true,
-        available: mcpRes.available,
-        details: mcpRes.details,
-        error: mcpRes.error || ""
-      });
+
+      if (catalog.foodsRes) {
+        setFoods(catalog.foodsRes.items);
+        setFoodsPagination(catalog.foodsRes.pagination || INITIAL_PAGINATION);
+      } else {
+        setFoods([]);
+        setFoodsPagination(INITIAL_PAGINATION);
+      }
+
+      if (catalog.restRes) {
+        setRestaurants(catalog.restRes.items);
+        setRestaurantsPagination(catalog.restRes.pagination || INITIAL_PAGINATION);
+      } else {
+        setRestaurants([]);
+        setRestaurantsPagination(INITIAL_PAGINATION);
+      }
+
+      setFoodsError(catalog.foodsError);
+      setRestaurantsError(catalog.restaurantsError);
+      setErrorMessage(catalog.errorMessage);
+      setDataSource(catalog.dataSource);
     } catch (error) {
       if (reqId !== requestIdRef.current || error?.name === "AbortError") return;
+      setFoodsError(error.message || "Unable to load campus dishes.");
+      setRestaurantsError(error.message || "Unable to load campus restaurants.");
       setErrorMessage(error.message || "Unable to load campus food discovery data.");
+      setDataSource("error");
     } finally {
       if (reqId === requestIdRef.current) {
         setIsLoading(false);
-        setSwiggyStatusLoading(false);
       }
     }
   }, []);
 
   useEffect(() => {
     loadDiscoveryData();
+    refreshSwiggyStatus();
     return () => {
       requestIdRef.current += 1;
+      swiggyStatusReqIdRef.current += 1;
       swiggyAddressesReqIdRef.current += 1;
       swiggySearchReqIdRef.current += 1;
       insightsReqIdRef.current += 1;
@@ -358,7 +375,7 @@ export default function FoodDiscovery() {
       swiggySearchAbortRef.current?.abort();
       insightsAbortRef.current?.abort();
     };
-  }, [loadDiscoveryData]);
+  }, [loadDiscoveryData, refreshSwiggyStatus]);
 
   useEffect(() => {
     loadPartnerInsights(session?.student?.campus || "SR University");
@@ -606,13 +623,7 @@ export default function FoodDiscovery() {
 
   const relatedRestaurantFoods = useMemo(() => {
     if (detailModal.type !== "restaurant" || !detailModal.item) return [];
-    const targetName = detailModal.item.name.toLowerCase();
-    const targetId = detailModal.item._id;
-    return filteredFoods.filter((food) => {
-      const restId = typeof food.restaurant === "object" ? food.restaurant?._id : null;
-      const restName = getRestaurantName(food).toLowerCase();
-      return (targetId && restId === targetId) || restName === targetName;
-    });
+    return getRelatedFoodsForRestaurantModal(detailModal.item, filteredFoods);
   }, [detailModal, filteredFoods]);
 
   const showFoods = viewMode === "all" || viewMode === "foods";
@@ -857,7 +868,7 @@ export default function FoodDiscovery() {
         )}
 
         {/* Dishes Grid */}
-        {!isLoading && !errorMessage && !isBudgetInvalid && showFoods && filteredFoods.length > 0 && (
+        {!isLoading && !foodsError && !isBudgetInvalid && showFoods && filteredFoods.length > 0 && (
           <section className="cb-dash-block" aria-labelledby="discover-dishes-heading">
             <div className="cb-dash-head">
               <div>
@@ -897,7 +908,7 @@ export default function FoodDiscovery() {
         )}
 
         {/* Restaurants Grid */}
-        {!isLoading && !errorMessage && !isBudgetInvalid && showRestaurants && filteredRestaurants.length > 0 && (
+        {!isLoading && !restaurantsError && !isBudgetInvalid && showRestaurants && filteredRestaurants.length > 0 && (
           <section className="cb-dash-block" aria-labelledby="discover-restaurants-heading">
             <div className="cb-dash-head">
               <div>
@@ -939,7 +950,7 @@ export default function FoodDiscovery() {
         )}
 
         {/* Separate Live Swiggy Restaurants Section (Swiggy Food MCP OAuth 2.1 + PKCE) */}
-        {showRestaurants && !isLoading && !errorMessage && (
+        {showRestaurants && (
           <section
             className="cb-dash-block cb-swiggy-section"
             aria-labelledby="discover-swiggy-heading"
@@ -993,6 +1004,8 @@ export default function FoodDiscovery() {
                   </div>
                 </div>
               </div>
+            ) : swiggyConnectionState === "loading" ? (
+              <div className="cb-loading-card">Checking Swiggy MCP connection status...</div>
             ) : !isSwiggyConnectedForUser ? (
               <div className="cb-swiggy-unavailable-card" role="status">
                 <p className="cb-swiggy-unavailable-msg">
