@@ -1,3 +1,5 @@
+import { ApiError } from "../utils/apiError.js";
+
 export function asyncHandler(fn) {
   return function wrappedAsyncHandler(req, res, next) {
     Promise.resolve(fn(req, res, next)).catch(next);
@@ -50,6 +52,9 @@ export function errorHandler(err, _req, res, _next) {
     success: false,
     message
   };
+  if (err instanceof ApiError && typeof err.code === "string" && err.code) {
+    payload.code = err.code;
+  }
   if (errors) {
     payload.errors = errors;
   }
